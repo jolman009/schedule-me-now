@@ -89,7 +89,15 @@ export async function loadAssignments(from: Date, to: Date, where: { workerId?: 
 }
 
 export async function loadWorkers() {
-  return prisma.worker.findMany({ include: { availability: true, timeOff: true }, orderBy: { name: 'asc' } });
+  return prisma.worker.findMany({
+    include: {
+      availability: true,
+      timeOff: true,
+      // Only whether a login exists — never the password hash.
+      user: { select: { email: true, mustChangePassword: true } },
+    },
+    orderBy: { name: 'asc' },
+  });
 }
 
 /** Coverage + early-start analysis for a window. */

@@ -76,6 +76,8 @@ h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
   color: var(--primary-text); text-decoration: none; padding: 6px 10px; border-radius: 6px; font-weight: 600;
   background: none; border: 0; font-size: 0.95rem; cursor: pointer;
 }
+.app-header .header-link { color: var(--primary-text); font-weight: 600; padding: 6px 10px; border-radius: 6px; }
+.app-header .header-link.active, .app-header .header-link:hover { background: rgba(255,255,255,0.2); }
 .app-header nav a.active, .app-header nav a:hover { background: rgba(255,255,255,0.2); text-decoration: underline; }
 main { padding: 16px; max-width: 1400px; margin: 0 auto; }
 

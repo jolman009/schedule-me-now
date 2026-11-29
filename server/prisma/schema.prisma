@@ -21,6 +21,9 @@ model User {
   role         String    @default("WORKER") // SUPERVISOR | WORKER
   workerId     String?   @unique
   worker       Worker?   @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  /// true = must choose a new password before using the app (first sign-in, or after a reset)
+  mustChangePassword Boolean   @default(true)
+  passwordChangedAt  DateTime?
   createdAt    DateTime  @default(now())
   auditLogs    AuditLog[]
 }

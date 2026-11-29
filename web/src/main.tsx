@@ -8,6 +8,7 @@ import { SchedulePage } from './pages/SchedulePage';
 import { WorkersPage } from './pages/WorkersPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { ActivityPage, LoginPage, MyShiftsPage, ReportsPage, SettingsPage } from './pages/OtherPages';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import './styles.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: 1 } } });
@@ -21,6 +22,14 @@ function Shell() {
         <Routes>
           <Route path="*" element={<LoginPage />} />
         </Routes>
+      </main>
+    );
+  }
+  // A shared or temporary password must be replaced before anything else is shown.
+  if (user.mustChangePassword) {
+    return (
+      <main id="main">
+        <ChangePasswordPage forced />
       </main>
     );
   }
@@ -45,6 +54,7 @@ function Shell() {
           )}
         </nav>
         <span>{user.name} ({sup ? 'Supervisor' : 'Worker'})</span>
+        <NavLink to="/account/password" className="header-link">Change password</NavLink>
         <button className="link" onClick={logout}>Sign out</button>
       </header>
       <main id="main">
@@ -61,6 +71,7 @@ function Shell() {
           ) : (
             <Route path="/" element={<MyShiftsPage />} />
           )}
+          <Route path="/account/password" element={<ChangePasswordPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

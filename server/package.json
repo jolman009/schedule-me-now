@@ -5,14 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts",
+    "start": "node --enable-source-maps dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "postinstall": "prisma generate",
     "db:setup": "prisma migrate deploy && tsx prisma/seed.ts",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:new": "prisma migrate dev --create-only",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "build": "node build.mjs",
+    "start:ts": "tsx src/index.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -38,6 +40,7 @@
     "@types/node": "^22.10.5",
     "@types/pdfkit": "^0.13.9",
     "@types/supertest": "^6.0.2",
+    "esbuild": "0.28.2",
     "prisma": "6.19.3",
     "supertest": "^7.0.0",
     "vitest": "^3.2.4"

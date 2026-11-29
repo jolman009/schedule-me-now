@@ -116,6 +116,7 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `server/prisma/migrations/` | Database migrations, applied to Supabase on every deploy |
 | `.github/workflows/deploy.yml` | CI/CD: test → migrate Supabase → deploy to Vercel |
 | `Dockerfile` | The container Vercel builds and runs (`vercel.json` sets the Container preset) |
+| `server/build.mjs` | Compiles the server to `server/dist/index.js` so production starts with plain `node` (about twice as fast as compiling TypeScript at startup) |
 | `web/src/pages/*.tsx` | Schedule, Workers, Templates, Reports, Activity (audit + notifications), Rules, My shifts, Login |
 | `web/src/components/*.tsx` | WeekView, MonthView, ShiftDialog, Coverage timeline and GAP alerts, toasts and modal |
 
@@ -196,6 +197,13 @@ Then open http://localhost:5173. The API runs on port 4000, and Vite forwards `/
 **Logins** (password `password123` for all):
 - `supervisor@example.com` can edit everything.
 - `alice@example.com`, `ben@example.com`, … `hank@example.com` are workers with a read-only view of their own shifts.
+
+### Accounts and passwords
+
+- **Change your password:** "Change password" in the header. Passwords need at least 10 characters; common ones (like `password123`) are refused.
+- **Forced change:** an account with a shared or temporary password must choose its own before it can do anything else. The server enforces this, not just the screen. Demo accounts seeded into a *remote* database (Supabase) start this way; a local seed keeps `password123` for convenience.
+- **Give a worker a login / reset a forgotten password:** Workers page → **Create login** or **Reset password**. You get a one-time temporary password (like `k7mq-3xtr-p9wd`) to give them in person; it's stored only as a hash, and they must change it at sign-in. Their sign-in name is the worker's email address.
+- Password changes and resets are recorded in the audit log (never the passwords themselves).
 
 The seed starts at the **current week**:
 - **This week** has one intentional **GAP** (Wednesday 4pm–12am is unfilled) and Ben's **early start** (his Tuesday 12am shift starts Monday 8pm).

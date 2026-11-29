@@ -42,7 +42,8 @@ const ROSTER: Record<string, string> = {
  * The seed DELETES ALL DATA. Refuse to run against anything but a local database
  * unless the person explicitly confirms with SEED_CONFIRM=yes.
  */
-function assertSafeTarget() {
+/** Returns true when seeding a local database (dev/test). */
+function assertSafeTarget(): boolean {
   const url = process.env.DATABASE_URL ?? '';
   let host = '';
   try {
@@ -58,10 +59,14 @@ function assertSafeTarget() {
     );
     process.exit(1);
   }
+  return local;
 }
 
 async function main() {
-  assertSafeTarget();
+  const local = assertSafeTarget();
+  // Demo accounts all share "password123". On a remote (real) database every account
+  // must choose its own password at first sign-in; locally that would just get in the way.
+  const mustChangePassword = !local;
   // Clear (order matters for FKs)
   await prisma.$transaction([
     prisma.notification.deleteMany(),
@@ -95,7 +100,7 @@ async function main() {
   }
 
   const supervisor = await prisma.user.create({
-    data: { email: 'supervisor@example.com', name: 'Sam Supervisor', role: 'SUPERVISOR', passwordHash },
+    data: { email: 'supervisor@example.com', name: 'Sam Supervisor', role: 'SUPERVISOR', passwordHash, mustChangePassword },
   });
 
   const workerIds: Record<string, string> = {};
@@ -112,7 +117,7 @@ async function main() {
       },
     });
     workerIds[w.key] = worker.id;
-    await prisma.user.create({ data: { email, name: w.name, role: 'WORKER', passwordHash, workerId: worker.id } });
+    await prisma.user.create({ data: { email, name: w.name, role: 'WORKER', passwordHash, mustChangePassword, workerId: worker.id } });
   }
 
   const week1 = weekStartMonday(new Date(), tz);

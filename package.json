@@ -3,13 +3,17 @@
   "private": true,
   "version": "1.0.0",
   "description": "24/7 shift scheduling with gap-proof coverage engine",
-  "workspaces": ["packages/core", "server", "web"],
+  "workspaces": [
+    "packages/core",
+    "server",
+    "web"
+  ],
   "scripts": {
     "setup": "npm install && npm run db:setup",
     "db:setup": "npm run db:setup -w server",
     "db:migrate": "npm run db:migrate -w server",
     "dev": "concurrently -n api,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
-    "build": "npm run build -w web",
+    "build": "npm run build -w web && npm run build -w server",
     "start": "npm run start -w server",
     "test": "npm test -w packages/core && npm test -w server",
     "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w server && npm run typecheck -w web"

@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
+import bcrypt from 'bcryptjs';
 import { loadWorkers } from '../schedule';
+import { temporaryPassword } from '../passwords';
 
 export const workersRouter = Router();
 workersRouter.use(requireAuth, requireSupervisor);
@@ -88,5 +90,38 @@ workersRouter.delete(
     const t = await prisma.timeOff.delete({ where: { id: req.params.timeOffId } });
     await audit(req.user, 'timeoff.delete', 'TimeOff', t.id, `Removed time off`, t);
     res.status(204).end();
+  }),
+);
+
+/**
+ * Give a worker a login, or reset a forgotten password. Returns a temporary
+ * password ONCE (it's stored only as a hash). The worker must change it at sign-in.
+ */
+workersRouter.post(
+  '/:id/temporary-password',
+  ah(async (req, res) => {
+    const worker = await prisma.worker.findUnique({ where: { id: req.params.id }, include: { user: true } });
+    if (!worker) throw new HttpError(404, 'Worker not found');
+    const email = (worker.user?.email ?? worker.email).trim().toLowerCase();
+    if (!email) throw new HttpError(400, `Add an email address for ${worker.name} first — it's their sign-in name`);
+    if (!worker.user) {
+      const taken = await prisma.user.findUnique({ where: { email } });
+      if (taken) throw new HttpError(409, `${email} is already used by another login`);
+    }
+    const password = temporaryPassword();
+    const passwordHash = await bcrypt.hash(password, 10);
+    const user = worker.user
+      ? await prisma.user.update({ where: { id: worker.user.id }, data: { passwordHash, mustChangePassword: true } })
+      : await prisma.user.create({
+          data: { email, name: worker.name, role: 'WORKER', workerId: worker.id, passwordHash, mustChangePassword: true },
+        });
+    await audit(
+      req.user,
+      worker.user ? 'user.password_reset' : 'user.create',
+      'User',
+      user.id,
+      worker.user ? `Reset password for ${email}` : `Created login ${email} for ${worker.name}`,
+    );
+    res.json({ email, temporaryPassword: password, created: !worker.user });
   }),
 );

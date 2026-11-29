@@ -6,6 +6,8 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  /** Store a new session (e.g. the fresh token returned after changing the password). */
+  setSession: (token: string, user: User) => void;
   logout: () => void;
 }
 
@@ -31,11 +33,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokenStore.set(r.token);
     setUser(r.user);
   };
+  const setSession = (token: string, u: User) => {
+    tokenStore.set(token);
+    setUser(u);
+  };
   const logout = () => {
     tokenStore.set(null);
     setUser(null);
   };
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, setSession, logout }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

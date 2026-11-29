@@ -17,6 +17,7 @@ COPY web/package.json web/
 RUN npm ci
 
 COPY . .
+# Builds the React app (web/dist) AND compiles the server to server/dist/index.js.
 RUN npm run build
 
 ENV NODE_ENV=production
@@ -25,4 +26,5 @@ ENV PORT=80
 EXPOSE 80
 # No database work at startup: migrations run once per deploy in GitHub Actions,
 # not on every cold start.
-CMD ["npm", "start"]
+# Start node directly (no npm or TypeScript compiler in the way): faster cold starts.
+CMD ["node", "--enable-source-maps", "server/dist/index.js"]

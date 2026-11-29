@@ -7,6 +7,8 @@ export interface User {
   name: string;
   role: 'SUPERVISOR' | 'WORKER';
   workerId: string | null;
+  /** True after a first sign-in or a reset: must choose a new password before anything else. */
+  mustChangePassword: boolean;
 }
 
 export interface Worker {
@@ -20,6 +22,8 @@ export interface Worker {
   notes: string;
   availability: { id?: string; dayOfWeek: number; startTime: string; endTime: string }[];
   timeOff: { id: string; startUtc: string; endUtc: string; reason: string }[];
+  /** The worker's sign-in, if they have one. */
+  user?: { email: string; mustChangePassword: boolean } | null;
 }
 
 export interface Template {

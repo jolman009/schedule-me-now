@@ -13,6 +13,7 @@ const blank: Omit<Worker, 'id' | 'timeOff'> = {
 export function WorkersPage() {
   const workers = useQuery({ queryKey: ['workers'], queryFn: () => api<Worker[]>('/workers') });
   const [editing, setEditing] = useState<Partial<Worker> | null>(null);
+  const [loginFor, setLoginFor] = useState<Worker | null>(null);
 
   return (
     <>
@@ -23,7 +24,7 @@ export function WorkersPage() {
       <div className="table-wrap">
         <table>
           <thead>
-            <tr><th>Name</th><th>Contact</th><th>Max h/week</th><th>Availability</th><th>Time off</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
+            <tr><th>Name</th><th>Contact</th><th>Max h/week</th><th>Availability</th><th>Time off</th><th>Status</th><th>Sign-in</th><th><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
             {(workers.data ?? []).map((w) => (
@@ -34,13 +35,36 @@ export function WorkersPage() {
                 <td>{w.availability.length ? w.availability.map((a) => `${WEEKDAY_NAMES[a.dayOfWeek].slice(0, 3)} ${a.startTime}–${a.endTime}`).join(', ') : 'Any time'}</td>
                 <td>{w.timeOff.length ? w.timeOff.map((t) => `${fmt(t.startUtc, 'LLL d')}–${fmt(t.endUtc, 'LLL d')} ${t.reason}`).join('; ') : '—'}</td>
                 <td>{w.active ? <span className="badge ok">Active</span> : <span className="badge danger">Inactive</span>}</td>
-                <td><button className="small secondary" onClick={() => setEditing(w)}>Edit</button></td>
+                <td>
+                  {w.user ? (
+                    <>
+                      {w.user.email}
+                      <br />
+                      {w.user.mustChangePassword ? (
+                        <span className="badge warn">Must set password</span>
+                      ) : (
+                        <span className="badge ok">Has own password</span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="muted">No login</span>
+                  )}
+                </td>
+                <td>
+                  <div className="row">
+                    <button className="small secondary" onClick={() => setEditing(w)}>Edit</button>
+                    <button className="small secondary" onClick={() => setLoginFor(w)}>
+                      {w.user ? 'Reset password' : 'Create login'}
+                    </button>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       {editing && <WorkerForm worker={editing} onClose={() => setEditing(null)} />}
+      {loginFor && <TemporaryPasswordDialog worker={loginFor} onClose={() => setLoginFor(null)} />}
     </>
   );
 }
@@ -146,6 +170,89 @@ function WorkerForm({ worker, onClose }: { worker: Partial<Worker>; onClose: () 
         <button onClick={save} disabled={busy || !w.name}>Save worker</button>
         <button className="secondary" onClick={onClose}>Cancel</button>
       </div>
+    </Modal>
+  );
+}
+
+/** Create a login or reset a password: shows a temporary password exactly once. */
+function TemporaryPasswordDialog({ worker, onClose }: { worker: Worker; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useUi();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ email: string; temporaryPassword: string; created: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const reset = !!worker.user;
+  const email = worker.user?.email ?? worker.email;
+
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ email: string; temporaryPassword: string; created: boolean }>(
+        `/workers/${worker.id}/temporary-password`,
+        { method: 'POST' },
+      );
+      setResult(r);
+      qc.invalidateQueries({ queryKey: ['workers'] });
+    } catch (e) {
+      toast('error', errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(result!.temporaryPassword);
+      setCopied(true);
+    } catch {
+      toast('warning', 'Copy failed — select the password and copy it by hand');
+    }
+  };
+
+  return (
+    <Modal title={reset ? `Reset password: ${worker.name}` : `Create login: ${worker.name}`} onClose={onClose}>
+      {!result ? (
+        <>
+          {!email ? (
+            <p className="issue error">Add an email address for {worker.name} first (Edit). It becomes their sign-in name.</p>
+          ) : reset ? (
+            <p>
+              This replaces {worker.name}'s password with a new temporary one. Their current password stops working
+              immediately, and they'll have to choose their own at the next sign-in.
+            </p>
+          ) : (
+            <p>
+              This creates a sign-in for <strong>{email}</strong> with a temporary password. {worker.name} will see only
+              their own shifts, and must choose their own password the first time they sign in.
+            </p>
+          )}
+          <div className="row" style={{ marginTop: 12 }}>
+            <button onClick={go} disabled={busy || !email}>
+              {busy ? 'Working…' : reset ? 'Reset password' : 'Create login'}
+            </button>
+            <button className="secondary" onClick={onClose}>Cancel</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            Give {worker.name} these details in person or by phone or text. <strong>This password is shown only once</strong>,
+            and isn't stored anywhere you can see it again.
+          </p>
+          <div className="card" style={{ margin: '12px 0' }}>
+            <div className="muted">Sign-in email</div>
+            <div style={{ fontWeight: 700 }}>{result.email}</div>
+            <div className="muted" style={{ marginTop: 8 }}>Temporary password</div>
+            <div style={{ fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: '1.4rem', fontWeight: 700, letterSpacing: '0.05em', userSelect: 'all' }}>
+              {result.temporaryPassword}
+            </div>
+          </div>
+          <div className="row">
+            <button onClick={copy}>{copied ? 'Copied ✓' : 'Copy password'}</button>
+            <button className="secondary" onClick={onClose}>Done</button>
+          </div>
+        </>
+      )}
     </Modal>
   );
 }

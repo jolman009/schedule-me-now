@@ -55,6 +55,8 @@ export interface AuthUser {
   name: string;
   role: Role;
   workerId: string | null;
+  /** While true, the account can only change its password (first sign-in or after a reset). */
+  mustChangePassword: boolean;
 }
 
 declare global {
@@ -76,11 +78,22 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
   if (!token) return next(new HttpError(401, 'Not signed in'));
   try {
     const payload = jwt.verify(token, config.jwtSecret) as AuthUser;
-    req.user = { id: payload.id, email: payload.email, name: payload.name, role: payload.role, workerId: payload.workerId };
-    next();
+    req.user = {
+      id: payload.id,
+      email: payload.email,
+      name: payload.name,
+      role: payload.role,
+      workerId: payload.workerId,
+      mustChangePassword: payload.mustChangePassword === true,
+    };
   } catch {
-    next(new HttpError(401, 'Session expired, please sign in again'));
+    return next(new HttpError(401, 'Session expired, please sign in again'));
   }
+  // Until the password is changed, only /api/auth/* (me, change-password) works.
+  if (req.user.mustChangePassword && !req.originalUrl.startsWith('/api/auth/')) {
+    return next(new HttpError(403, 'Please choose a new password first', { code: 'PASSWORD_CHANGE_REQUIRED' }));
+  }
+  next();
 };
 
 export const requireSupervisor: RequestHandler = (req, _res, next) => {
