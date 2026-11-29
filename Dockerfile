@@ -1,6 +1,6 @@
 # Vercel builds this into an auto-scaling container function (one per request burst,
 # scales to zero when idle). Express serves both the API and the built React app.
-# Works on any other container host too: docker build -f Dockerfile.vercel -t schedule-me-now .
+# Works on any other container host too: docker build -t schedule-me-now .
 FROM node:22-slim
 WORKDIR /app
 # Prisma's query engine needs OpenSSL.

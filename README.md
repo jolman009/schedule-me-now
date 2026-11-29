@@ -115,7 +115,7 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `server/test/security.test.ts` | Fails if any table is left readable through Supabase's public API |
 | `server/prisma/migrations/` | Database migrations, applied to Supabase on every deploy |
 | `.github/workflows/deploy.yml` | CI/CD: test → migrate Supabase → deploy to Vercel |
-| `Dockerfile.vercel` | The container Vercel builds and runs |
+| `Dockerfile` | The container Vercel builds and runs (`vercel.json` sets the Container preset) |
 | `web/src/pages/*.tsx` | Schedule, Workers, Templates, Reports, Activity (audit + notifications), Rules, My shifts, Login |
 | `web/src/components/*.tsx` | WeekView, MonthView, ShiftDialog, Coverage timeline and GAP alerts, toasts and modal |
 
@@ -233,7 +233,7 @@ Every push to `main` runs `.github/workflows/deploy.yml`:
 
 1. **Test:** typecheck, all tests (against a throwaway Postgres in the runner), and a web build. If anything fails, nothing is deployed.
 2. **Migrate:** `prisma migrate deploy` applies any new migrations to Supabase. It never deletes data and skips migrations that already ran.
-3. **Deploy:** `vercel deploy --prod`. Vercel builds `Dockerfile.vercel` and serves the app as an auto-scaling container. One container serves both the API and the React app.
+3. **Deploy:** `vercel deploy --prod`. Vercel builds the `Dockerfile` and serves the app as an auto-scaling container. One container serves both the API and the React app.
 
 Pull requests only run step 1. `vercel.json` turns off Vercel's own deploy-on-push, so deploys always come from the workflow, after the database is migrated.
 
@@ -246,7 +246,7 @@ Pull requests only run step 1. `vercel.json` turns off Vercel's own deploy-on-pu
 The Supabase↔GitHub integration isn't needed: it runs Supabase's own migration tool, which would conflict with Prisma's.
 
 **2. Vercel:**
-- Import the GitHub repo as a new project (Framework preset: **Other**; leave the build settings empty, because Vercel detects `Dockerfile.vercel`).
+- Import the GitHub repo as a new project. Leave the build settings empty. `vercel.json` sets the **Container** framework preset, so Vercel builds the `Dockerfile` instead of treating the repo as a static site.
 - Settings → Environment Variables (Production): `DATABASE_URL` (the pooler string with the suffix), `JWT_SECRET` (make one with `openssl rand -base64 48`), and `SITE_TZ=America/Chicago`.
 - Create a token under Account Settings → Tokens.
 - On your computer, in the project folder, run `npx vercel@65.8.0 link`. It creates `.vercel/project.json` containing `orgId` and `projectId`. That folder is git-ignored.
@@ -275,10 +275,10 @@ Never run it once real data exists: it deletes everything.
 
 ### Running the container elsewhere
 
-`Dockerfile.vercel` is a normal Dockerfile, so you can also run it on any container host:
+The `Dockerfile` also runs on any other container host:
 
 ```bash
-docker build -f Dockerfile.vercel -t schedule-me-now .
+docker build -t schedule-me-now .
 ```
 
 ```bash

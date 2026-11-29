@@ -79,7 +79,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
-      # 2. Deploy. Vercel builds Dockerfile.vercel on its own servers.
+      # 2. Deploy. Vercel builds the Dockerfile on its own servers (vercel.json sets the Container preset).
       - name: Deploy to Vercel (production)
         run: npx --yes vercel@65.8.0 deploy --prod --yes --token="$VERCEL_TOKEN"
         env:
