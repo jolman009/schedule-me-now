@@ -1,0 +1,20 @@
+{
+  "name": "shift-scheduler",
+  "private": true,
+  "version": "1.0.0",
+  "description": "24/7 shift scheduling with gap-proof coverage engine",
+  "workspaces": ["packages/core", "server", "web"],
+  "scripts": {
+    "setup": "npm install && npm run db:reset",
+    "db:reset": "npm run db:reset -w server",
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
+    "build": "npm run build -w web",
+    "start": "npm run start -w server",
+    "test": "npm test -w packages/core && npm test -w server",
+    "typecheck": "npm run typecheck -w packages/core && npm run typecheck -w server && npm run typecheck -w web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}

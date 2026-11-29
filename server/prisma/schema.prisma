@@ -1,0 +1,145 @@
+// Local development uses SQLite. For production PostgreSQL run `npm run db:postgres -w server`
+// which rewrites the provider below (enums are stored as strings so the schema is portable).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         String    @default("WORKER") // SUPERVISOR | WORKER
+  workerId     String?   @unique
+  worker       Worker?   @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+  auditLogs    AuditLog[]
+}
+
+model Worker {
+  id             String         @id @default(cuid())
+  name           String
+  phone          String         @default("")
+  email          String         @default("")
+  maxWeeklyHours Int            @default(40)
+  color          String         @default("#93c5fd")
+  active         Boolean        @default(true)
+  notes          String         @default("")
+  user           User?
+  availability   Availability[]
+  timeOff        TimeOff[]
+  assignments    Assignment[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+/// Weekly recurring availability window, local wall time. No rows = always available.
+model Availability {
+  id        String @id @default(cuid())
+  workerId  String
+  worker    Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  dayOfWeek Int // ISO 1=Mon … 7=Sun
+  startTime String // "HH:mm"
+  endTime   String // "HH:mm"; "24:00" = end of day; end <= start wraps past midnight
+}
+
+model TimeOff {
+  id       String   @id @default(cuid())
+  workerId String
+  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  startUtc DateTime
+  endUtc   DateTime
+  reason   String   @default("")
+}
+
+/// Configurable shift definition. A shift belongs to the day it STARTS on.
+model ShiftTemplate {
+  id                   String   @id @default(cuid())
+  name                 String
+  dayOfWeek            Int // ISO 1=Mon … 7=Sun
+  startTime            String // "HH:mm" local wall time
+  durationMinutes      Int // nominal wall-clock minutes; real elapsed is computed (DST)
+  crossesMidnight      Boolean  @default(false)
+  earlyStartAllowed    Boolean  @default(false)
+  maxEarlyStartMinutes Int      @default(240)
+  active               Boolean  @default(true)
+  shifts               Shift[]
+  updatedAt            DateTime @updatedAt
+}
+
+/// A concrete shift instance materialized from a template for a specific week.
+model Shift {
+  id          String        @id @default(cuid())
+  templateId  String?
+  template    ShiftTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  name        String
+  weekStart   String // local Monday (YYYY-MM-DD) of the schedule week
+  localDate   String // local date the shift starts on (the day it belongs to)
+  startUtc    DateTime
+  endUtc      DateTime
+  notes       String        @default("")
+  assignments Assignment[]
+  createdAt   DateTime      @default(now())
+
+  @@index([startUtc])
+  @@index([weekStart])
+}
+
+model Assignment {
+  id               String    @id @default(cuid())
+  shiftId          String
+  shift            Shift     @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  workerId         String
+  worker           Worker    @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  status           String    @default("ASSIGNED") // ASSIGNED | CALLED_OUT
+  actualStartUtc   DateTime?
+  actualEndUtc     DateTime?
+  earlyStartReason String    @default("")
+  calloutReason    String    @default("")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([workerId])
+  @@index([shiftId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userEmail  String
+  action     String // e.g. assignment.create, shift.delete
+  entityType String
+  entityId   String
+  summary    String
+  before     String? // JSON
+  after      String? // JSON
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Stubbed outbound email/SMS (logged, not sent).
+model Notification {
+  id        String   @id @default(cuid())
+  channel   String // EMAIL | SMS
+  recipient String
+  subject   String
+  body      String
+  kind      String // ASSIGNED | CHANGED | OPEN | CALLOUT
+  status    String   @default("STUBBED")
+  shiftId   String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Setting {
+  key   String @id
+  value String // JSON
+}
