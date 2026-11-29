@@ -1,0 +1,194 @@
+import { useState } from 'react';
+import { EARLY_START_LABEL, addDays, dstDayLabel, fmtRange, splitByLocalDay, DaySegment } from '@shift/core';
+import { DateTime } from 'luxon';
+import type { Coverage, Shift } from '../types';
+import { SITE_TZ, hours, todayLocal } from '../time';
+
+interface Props {
+  monday: string;
+  shifts: Shift[];
+  coverage?: Coverage;
+  onOpenShift: (s: Shift) => void;
+  /** Supervisor only: drop a worker chip on a shift. */
+  onDropWorker?: (shiftId: string, workerId: string) => void;
+}
+
+const HOUR_PX = 28;
+const y = (min: number) => (min / 60) * HOUR_PX;
+
+export const activeAssignments = (s: Shift) => s.assignments.filter((a) => a.status === 'ASSIGNED');
+export const isOpen = (s: Shift) => activeAssignments(s).length === 0;
+
+function dayName(date: string) {
+  return DateTime.fromISO(date, { zone: SITE_TZ }).toFormat('ccc');
+}
+
+function earlyPieces(shifts: Shift[]) {
+  return shifts.flatMap((s) =>
+    activeAssignments(s)
+      .filter((a) => a.actualStartUtc && new Date(a.actualStartUtc) < new Date(s.startUtc))
+      .flatMap((a) =>
+        splitByLocalDay(new Date(a.actualStartUtc!), new Date(s.startUtc)).map((p) => ({ piece: p, shift: s, assignment: a })),
+      ),
+  );
+}
+
+export function shiftAriaLabel(s: Shift, piece?: DaySegment) {
+  const who = isOpen(s) ? 'OPEN — unfilled' : activeAssignments(s).map((a) => a.worker.name).join(', ');
+  const cont = piece?.continuesFromPrevDay ? ', continued from previous day' : piece?.continuesToNextDay ? ', continues to next day' : '';
+  return `${s.name}, ${fmtRange(new Date(s.startUtc), new Date(s.endUtc))}${cont}: ${who}`;
+}
+
+export function WeekView({ monday, shifts, coverage, onOpenShift, onDropWorker }: Props) {
+  const [dragOver, setDragOver] = useState<string | null>(null);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const today = todayLocal();
+  const early = earlyPieces(shifts);
+  const gapPieces = (coverage?.gaps ?? []).flatMap((g) => splitByLocalDay(g.start, g.end).map((p) => ({ p, g })));
+
+  const dropProps = (s: Shift) =>
+    onDropWorker
+      ? {
+          onDragOver: (e: React.DragEvent) => {
+            e.preventDefault();
+            setDragOver(s.id);
+          },
+          onDragLeave: () => setDragOver(null),
+          onDrop: (e: React.DragEvent) => {
+            e.preventDefault();
+            setDragOver(null);
+            const workerId = e.dataTransfer.getData('text/worker-id');
+            if (workerId) onDropWorker(s.id, workerId);
+          },
+        }
+      : {};
+
+  return (
+    <>
+      {/* Desktop/tablet: 24-hour grid. Overnight shifts render in BOTH day columns. */}
+      <div className="week-grid" style={{ ['--hour' as string]: `${HOUR_PX}px` }}>
+        <div className="day-head" aria-hidden="true" />
+        {days.map((d) => (
+          <div key={d} className={`day-head ${d === today ? 'today' : ''}`}>
+            {DateTime.fromISO(d, { zone: SITE_TZ }).toFormat('ccc LLL d')}
+            {dstDayLabel(d, SITE_TZ) && <span className="dst">{dstDayLabel(d, SITE_TZ)}</span>}
+          </div>
+        ))}
+        <div className="hours-col" aria-hidden="true">
+          {Array.from({ length: 24 }, (_, h) => (
+            <span key={h} style={{ top: y(h * 60) }}>
+              {h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`}
+            </span>
+          ))}
+        </div>
+        {days.map((d) => {
+          const earlyToday = early.filter((e) => e.piece.localDate === d);
+          return (
+            <div key={d} className="day-col" aria-label={`${dayName(d)} ${d}`}>
+              {shifts.flatMap((s) =>
+                splitByLocalDay(new Date(s.startUtc), new Date(s.endUtc))
+                  .filter((p) => p.localDate === d)
+                  .map((p) => {
+                    const assigned = activeAssignments(s);
+                    const open = assigned.length === 0;
+                    const narrowed = earlyToday.some((e) => e.piece.startMinute < p.endMinute && e.piece.endMinute > p.startMinute);
+                    const bg = open ? undefined : assigned[0].worker.color;
+                    return (
+                      <button
+                        key={`${s.id}-${p.localDate}`}
+                        className={`shift-block ${open ? 'open' : ''} ${narrowed ? 'with-lane' : ''} ${dragOver === s.id ? 'drop-target' : ''}`}
+                        style={{ top: y(p.startMinute), height: Math.max(y(p.endMinute - p.startMinute) - 2, 14), background: bg }}
+                        onClick={() => onOpenShift(s)}
+                        aria-label={shiftAriaLabel(s, p)}
+                        {...dropProps(s)}
+                      >
+                        {p.continuesFromPrevDay && <span className="cont">↳ from {dayName(s.localDate)} · </span>}
+                        <strong>{open ? 'OPEN' : assigned.map((a) => a.worker.name.split(' ')[0]).join(', ')}</strong>
+                        {s.name} · {DateTime.fromISO(s.startUtc, { zone: SITE_TZ }).toFormat('h:mma')}–
+                        {DateTime.fromISO(s.endUtc, { zone: SITE_TZ }).toFormat('h:mma')}
+                        {p.continuesToNextDay && <span className="cont"> · continues →</span>}
+                        {s.assignments.some((a) => a.status === 'CALLED_OUT') && <span className="cont"> · call-out</span>}
+                      </button>
+                    );
+                  }),
+              )}
+              {earlyToday.map(({ piece, shift, assignment }) => (
+                <button
+                  key={`early-${assignment.id}-${piece.localDate}`}
+                  className="early-block"
+                  style={{ top: y(piece.startMinute), height: Math.max(y(piece.endMinute - piece.startMinute) - 2, 14) }}
+                  onClick={() => onOpenShift(shift)}
+                  title={`${assignment.worker.name}: ${EARLY_START_LABEL}`}
+                  aria-label={`${assignment.worker.name} ${EARLY_START_LABEL}, ${hours(piece.realMinutes)} before ${shift.name}. Planned handoff overlap with the previous worker.`}
+                >
+                  ⏰ {assignment.worker.name.split(' ')[0]} early start (pay/overtime review) · handoff overlap
+                </button>
+              ))}
+              {gapPieces
+                .filter(({ p }) => p.localDate === d)
+                .map(({ p, g }) => (
+                  <div key={`gap-${g.start}-${d}`} className="gap-mark" style={{ top: y(p.startMinute), height: Math.max(y(p.endMinute - p.startMinute), 6) }}>
+                    <span>GAP</span>
+                  </div>
+                ))}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Phones: agenda list. Overnight shifts are listed under BOTH days. */}
+      <div className="agenda">
+        {days.map((d) => {
+          const items = shifts.flatMap((s) =>
+            splitByLocalDay(new Date(s.startUtc), new Date(s.endUtc))
+              .filter((p) => p.localDate === d)
+              .map((p) => ({ s, p })),
+          );
+          const dayGaps = gapPieces.filter(({ p }) => p.localDate === d);
+          return (
+            <section key={d} className="day" aria-label={d}>
+              <h3>
+                {DateTime.fromISO(d, { zone: SITE_TZ }).toFormat('cccc LLL d')} {d === today && <span className="badge ok">Today</span>}{' '}
+                {dstDayLabel(d, SITE_TZ) && <span className="badge warn">{dstDayLabel(d, SITE_TZ)}</span>}
+              </h3>
+              {dayGaps.map(({ g }) => (
+                <div key={g.start} className="gap-alert" role="alert">
+                  <span className="gap-word">GAP</span>
+                  {fmtRange(g.start, g.end)}
+                </div>
+              ))}
+              {early
+                .filter((e) => e.piece.localDate === d)
+                .map(({ assignment, shift }) => (
+                  <div key={`ae-${assignment.id}`} className="item">
+                    <button className="secondary" onClick={() => onOpenShift(shift)} style={{ borderColor: 'var(--early)' }}>
+                      ⏰ {assignment.worker.name}: {fmtRange(new Date(assignment.actualStartUtc!), new Date(shift.startUtc))} —{' '}
+                      <span className="badge early">{EARLY_START_LABEL}</span> (planned handoff overlap)
+                    </button>
+                  </div>
+                ))}
+              {items.map(({ s, p }) => {
+                const assigned = activeAssignments(s);
+                return (
+                  <div key={`${s.id}-${d}`} className="item">
+                    <button
+                      className={isOpen(s) ? 'open' : ''}
+                      style={{ background: isOpen(s) ? undefined : assigned[0].worker.color }}
+                      onClick={() => onOpenShift(s)}
+                      aria-label={shiftAriaLabel(s, p)}
+                    >
+                      <strong>{isOpen(s) ? 'OPEN — unfilled' : assigned.map((a) => a.worker.name).join(', ')}</strong>
+                      &nbsp;· {s.name}: {fmtRange(new Date(s.startUtc), new Date(s.endUtc))}
+                      {p.continuesFromPrevDay && ' (continued from previous day)'}
+                      {p.continuesToNextDay && ' (continues to next day)'}
+                    </button>
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}

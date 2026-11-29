@@ -20,10 +20,13 @@ reportsRouter.use(requireAuth);
 
 const DAY = 86_400_000;
 
-/** Schedule week: Monday 8am → next Monday 8am (the shift chain), as UTC instants. */
+/**
+ * Coverage window for a week: Monday 12am → NEXT Monday 8am (matches the week view).
+ * Includes the full Sunday 8pm–Monday 8am shift so its gap is never clipped at midnight.
+ */
 function scheduleWeek(monday: string) {
   return {
-    from: localWallToUtc(monday, 8 * 60, config.tz),
+    from: localWallToUtc(monday, 0, config.tz),
     to: localWallToUtc(addDays(monday, 7, config.tz), 8 * 60, config.tz),
   };
 }

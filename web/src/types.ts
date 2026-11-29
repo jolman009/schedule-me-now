@@ -1,0 +1,64 @@
+import type { CoverageResult, EarlyStartInfo, RankedCandidate, RulesConfig, ChainProblem } from '@shift/core';
+import type { GapWithLabel } from './api';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: 'SUPERVISOR' | 'WORKER';
+  workerId: string | null;
+}
+
+export interface Worker {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  maxWeeklyHours: number;
+  color: string;
+  active: boolean;
+  notes: string;
+  availability: { id?: string; dayOfWeek: number; startTime: string; endTime: string }[];
+  timeOff: { id: string; startUtc: string; endUtc: string; reason: string }[];
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  dayOfWeek: number;
+  startTime: string;
+  durationMinutes: number;
+  crossesMidnight: boolean;
+  earlyStartAllowed: boolean;
+  maxEarlyStartMinutes: number;
+  active: boolean;
+}
+
+export interface Assignment {
+  id: string;
+  shiftId: string;
+  workerId: string;
+  status: 'ASSIGNED' | 'CALLED_OUT';
+  actualStartUtc: string | null;
+  actualEndUtc: string | null;
+  earlyStartReason: string;
+  calloutReason: string;
+  worker: Worker;
+}
+
+export interface Shift {
+  id: string;
+  templateId: string | null;
+  template: Template | null;
+  name: string;
+  weekStart: string;
+  localDate: string;
+  startUtc: string;
+  endUtc: string;
+  notes: string;
+  assignments: Assignment[];
+}
+
+export type Coverage = Omit<CoverageResult, 'gaps'> & { gaps: GapWithLabel[]; earlyStarts: EarlyStartInfo[] };
+
+export type { RankedCandidate, RulesConfig, ChainProblem, EarlyStartInfo };

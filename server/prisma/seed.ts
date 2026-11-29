@@ -106,6 +106,15 @@ async function main() {
   });
 
   const templates = DEFAULT_SHIFT_TEMPLATES;
+
+  // The previous Sunday's 8pm–8am shift covers week 1's Monday 12am–8am, so seed just that one.
+  const week0 = addDays(week1, -7, tz);
+  const prevSun = generateWeek(templates, week0, tz).find((s) => s.templateId === 'sun-overnight')!;
+  const prevShift = await prisma.shift.create({
+    data: { templateId: prevSun.templateId, name: prevSun.name, weekStart: week0, localDate: prevSun.localDate, startUtc: prevSun.startUtc, endUtc: prevSun.endUtc },
+  });
+  await prisma.assignment.create({ data: { shiftId: prevShift.id, workerId: workerIds.grace } });
+
   for (const [weekIndex, monday] of [week1, week2].entries()) {
     for (const inst of generateWeek(templates, monday, tz)) {
       const shift = await prisma.shift.create({
