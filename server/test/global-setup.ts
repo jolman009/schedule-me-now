@@ -1,8 +1,9 @@
 import { execSync } from 'node:child_process';
 
-/** Fresh SQLite test DB: create schema and seed. Never touches dev.db. */
+/** Apply migrations to the test database and load the seed data. */
 export default function setup() {
-  const env = { ...process.env, DATABASE_URL: 'file:./test.db', NODE_ENV: 'test' };
-  execSync('npx prisma db push --skip-generate', { env, stdio: 'ignore' });
+  const url = process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/shifts_test';
+  const env = { ...process.env, DATABASE_URL: url, DIRECT_URL: url, NODE_ENV: 'test' };
+  execSync('npx prisma migrate deploy', { env, stdio: 'ignore' });
   execSync('npx tsx prisma/seed.ts', { env, stdio: 'ignore' });
 }

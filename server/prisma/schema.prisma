@@ -1,12 +1,16 @@
-// Local development uses SQLite. For production PostgreSQL run `npm run db:postgres -w server`
-// which rewrites the provider below (enums are stored as strings so the schema is portable).
+// PostgreSQL everywhere: local Docker Postgres for development, Supabase in production.
+// DATABASE_URL = pooled connection used by the running app (Supabase "Transaction pooler", port 6543).
+// DIRECT_URL   = session connection used by migrations (Supabase "Session pooler", port 5432).
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // "debian-openssl-3.0.x" is the engine for the node:22-slim container on Vercel.
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {

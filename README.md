@@ -2,9 +2,9 @@
 
 A shift-scheduling web app for a site that must **never be unattended**. It shows every minute of the week, flags any gap with exact start and end times, and treats early arrivals for overnight shifts as planned handoff overlap. It records the hours for pay review but never counts them as a conflict.
 
-- **Stack:** React + TypeScript (Vite) · Node/Express · Prisma (SQLite locally, PostgreSQL in production)
+- **Stack:** React + TypeScript (Vite) · Node/Express · Prisma + PostgreSQL (Docker locally, Supabase in production) · deployed to Vercel by GitHub Actions
 - **Time zone:** the site runs on `America/Chicago`. All times are stored in UTC and shown in Chicago time.
-- **Tests:** 34 unit tests for the core time and coverage logic, plus 9 API integration tests
+- **Tests:** 34 unit tests for the core time and coverage logic, plus 10 API and security tests
 
 ---
 
@@ -29,7 +29,7 @@ A shift-scheduling web app for a site that must **never be unattended**. It show
      │  display.ts    split overnight shifts across calendar days        │
      └──────────────────────────────────────────────────────────────────┘
                                                                   │
-                                                       Prisma ────┘──▶ SQLite / PostgreSQL
+                                                       Prisma ────┘──▶ PostgreSQL (Supabase)
 ```
 
 The **midnight-crossing and coverage logic lives only in `packages/core`**. The server and the browser both import it, so the gap shown in the UI comes from the same code the tests check.
@@ -111,7 +111,11 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `server/src/schedule.ts` | Maps database rows to core types; coverage; gap guard; week generation |
 | `server/src/notify.ts` | **Stubbed** email/SMS (saved to the DB and printed to the console) |
 | `server/src/routes/*.ts` | REST API (auth, workers, templates, schedule, reports and exports, admin) |
-| `server/test/api.test.ts` | API integration tests (separate `test.db`) |
+| `server/test/api.test.ts` | API integration tests (separate `shifts_test` database) |
+| `server/test/security.test.ts` | Fails if any table is left readable through Supabase's public API |
+| `server/prisma/migrations/` | Database migrations, applied to Supabase on every deploy |
+| `.github/workflows/deploy.yml` | CI/CD: test → migrate Supabase → deploy to Vercel |
+| `Dockerfile.vercel` | The container Vercel builds and runs |
 | `web/src/pages/*.tsx` | Schedule, Workers, Templates, Reports, Activity (audit + notifications), Rules, My shifts, Login |
 | `web/src/components/*.tsx` | WeekView, MonthView, ShiftDialog, Coverage timeline and GAP alerts, toasts and modal |
 
@@ -141,7 +145,7 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 npm test
 ```
 
-This runs both suites: `packages/core` (34 tests) and `server` (9 API tests against a separate `server/prisma/test.db`).
+This runs both suites: `packages/core` (34 tests) and `server` (10 tests against a separate `shifts_test` Postgres database, so your dev data is never touched). Start the local database first (see below). In GitHub Actions the tests use a throwaway Postgres inside the runner.
 
 The required scenarios are in `packages/core/test/`:
 
@@ -159,17 +163,29 @@ The required scenarios are in `packages/core/test/`:
 
 ## 5. Run it locally
 
-You need Node.js 22 or newer.
+You need Node.js 22+ and Docker (for a local PostgreSQL). Start the database:
+
+```bash
+docker compose up -d
+```
+
+The first time, create the test database too:
+
+```bash
+docker compose exec db createdb -U postgres shifts_test
+```
+
+Copy the environment file. Its defaults point at the Docker database, not Supabase:
 
 ```bash
 cp server/.env.example server/.env
 ```
 
+Install dependencies, create the tables (from `server/prisma/migrations`), and load the demo data:
+
 ```bash
 npm run setup
 ```
-
-That installs dependencies, creates the SQLite database, and loads the seed data.
 
 ```bash
 npm run dev
@@ -188,37 +204,85 @@ The seed starts at the **current week**:
 To reset the demo data at any time:
 
 ```bash
-npm run db:reset
+npm run db:seed -w server
 ```
+
+The seed **deletes all data**. It refuses to run against anything except a local database unless you add `SEED_CONFIRM=yes`.
+
+### Changing the database schema
+
+Edit `server/prisma/schema.prisma`, then create a migration file:
+
+```bash
+npm run db:migrate:new -w server -- --name describe_your_change
+```
+
+Review the SQL it creates. **If you added a table, add `ALTER TABLE "YourTable" ENABLE ROW LEVEL SECURITY;` to that migration** (the security test fails otherwise). Then apply it locally and commit the migration folder:
+
+```bash
+npm run db:migrate
+```
+
+The deploy workflow applies it to Supabase automatically.
 
 ---
 
-## 6. Deploy (PostgreSQL)
+## 6. Deploy: GitHub → Supabase → Vercel
 
-1. Create a PostgreSQL database (Neon, Supabase, Render, Railway, RDS…).
-2. Switch the Prisma provider to PostgreSQL:
-   ```bash
-   npm run db:postgres -w server
-   ```
-3. Set these environment variables on your host: `DATABASE_URL=postgresql://…`, a long random `JWT_SECRET`, `NODE_ENV=production`, and `CORS_ORIGIN` (only needed if the web app is served from a different domain).
-4. Build the web app and create the tables:
-   ```bash
-   npm ci && npm run build
-   ```
-   ```bash
-   npx -w server prisma db push && npx -w server prisma generate
-   ```
-5. Optionally load the demo data with `npm run db:seed -w server`. **This wipes existing data**, so don't run it against real data.
-6. Start the server with `npm start`. Express serves both the API and the built React app from one port (`PORT`, default 4000).
+Every push to `main` runs `.github/workflows/deploy.yml`:
 
-A `Dockerfile` is included. It works on any container host (Render, Fly.io, Railway, Cloud Run):
+1. **Test:** typecheck, all tests (against a throwaway Postgres in the runner), and a web build. If anything fails, nothing is deployed.
+2. **Migrate:** `prisma migrate deploy` applies any new migrations to Supabase. It never deletes data and skips migrations that already ran.
+3. **Deploy:** `vercel deploy --prod`. Vercel builds `Dockerfile.vercel` and serves the app as an auto-scaling container. One container serves both the API and the React app.
+
+Pull requests only run step 1. `vercel.json` turns off Vercel's own deploy-on-push, so deploys always come from the workflow, after the database is migrated.
+
+### One-time setup
+
+**1. Supabase:** Project Settings → Database → **Connect**, and copy two strings (replace `[YOUR-PASSWORD]` with your database password):
+- **Transaction pooler** (port **6543**). Add `?pgbouncer=true&connection_limit=1` to the end. This is `DATABASE_URL`.
+- **Session pooler** (port **5432**). This is `DIRECT_URL`, used only for migrations. Don't use "Direct connection": it's IPv6-only unless you buy Supabase's IPv4 add-on, and GitHub's runners can't reach it.
+
+The Supabase↔GitHub integration isn't needed: it runs Supabase's own migration tool, which would conflict with Prisma's.
+
+**2. Vercel:**
+- Import the GitHub repo as a new project (Framework preset: **Other**; leave the build settings empty, because Vercel detects `Dockerfile.vercel`).
+- Settings → Environment Variables (Production): `DATABASE_URL` (the pooler string with the suffix), `JWT_SECRET` (make one with `openssl rand -base64 48`), and `SITE_TZ=America/Chicago`.
+- Create a token under Account Settings → Tokens.
+- On your computer, in the project folder, run `npx vercel@65.8.0 link`. It creates `.vercel/project.json` containing `orgId` and `projectId`. That folder is git-ignored.
+
+**3. GitHub:** repo Settings → Secrets and variables → Actions → **New repository secret**, and add:
+
+| Secret | Value |
+|---|---|
+| `DATABASE_URL` | Supabase Transaction pooler string + `?pgbouncer=true&connection_limit=1` |
+| `DIRECT_URL` | Supabase Session pooler string |
+| `VERCEL_TOKEN` | the token from step 2 |
+| `VERCEL_ORG_ID` | `orgId` from `.vercel/project.json` |
+| `VERCEL_PROJECT_ID` | `projectId` from `.vercel/project.json` |
+
+The deploy job uses a GitHub **environment** named `production`, which is created automatically on the first run. Under Settings → Environments → production you can require your approval before each deploy.
+
+**4. First deploy:** push to `main`, or open the Actions tab → *Test and deploy* → **Run workflow**. Watch it in the Actions tab.
+
+**5. Demo data (optional, once):** the Supabase database starts empty, with no supervisor login. To load the demo data and logins into a **brand-new** Supabase database, run this from your computer with the Session pooler string:
 
 ```bash
-docker build -t schedule-me-now .
+DATABASE_URL="<session pooler string>" SEED_CONFIRM=yes npm run db:seed -w server
+```
+
+Never run it once real data exists: it deletes everything.
+
+### Running the container elsewhere
+
+`Dockerfile.vercel` is a normal Dockerfile, so you can also run it on any container host:
+
+```bash
+docker build -f Dockerfile.vercel -t schedule-me-now .
 ```
 
 ```bash
-docker run -p 4000:4000 -e DATABASE_URL=postgresql://… -e JWT_SECRET=… schedule-me-now
+docker run -p 4000:4000 -e PORT=4000 -e DATABASE_URL=postgresql://… -e JWT_SECRET=… schedule-me-now
 ```
 
 **Before using this with real staff:**

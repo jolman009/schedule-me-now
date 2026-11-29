@@ -3,5 +3,7 @@ node_modules
 **/dist
 **/*.db
 .env
-server/.env
+**/.env
 .git
+.github
+.vercel

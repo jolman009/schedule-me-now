@@ -1,0 +1,88 @@
+# Push to main  → test → migrate Supabase → deploy to Vercel (production).
+# Pull request  → test only.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   DATABASE_URL       Supabase "Transaction pooler" URL (port 6543) + ?pgbouncer=true&connection_limit=1
+#   DIRECT_URL         Supabase "Session pooler" URL (port 5432) — used by migrations
+#   VERCEL_TOKEN       Vercel → Account Settings → Tokens
+#   VERCEL_ORG_ID      from .vercel/project.json after running `vercel link`
+#   VERCEL_PROJECT_ID  from .vercel/project.json after running `vercel link`
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Never run two production deploys at once; a newer push waits for the older one.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shifts_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Throwaway database inside the CI runner. Tests never touch Supabase.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shifts_test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shifts_test
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/shifts_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  deploy:
+    name: Migrate Supabase and deploy to Vercel
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      # 1. Bring the database up to date BEFORE the new code goes live.
+      #    Applies only migrations that haven't run yet; safe to run on every deploy.
+      - name: Apply database migrations
+        run: npx -w server prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
+      # 2. Deploy. Vercel builds Dockerfile.vercel on its own servers.
+      - name: Deploy to Vercel (production)
+        run: npx --yes vercel@65.8.0 deploy --prod --yes --token="$VERCEL_TOKEN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}

@@ -38,7 +38,30 @@ const ROSTER: Record<string, string> = {
   'sun-day': 'fiona', 'sun-overnight': 'grace',
 };
 
+/**
+ * The seed DELETES ALL DATA. Refuse to run against anything but a local database
+ * unless the person explicitly confirms with SEED_CONFIRM=yes.
+ */
+function assertSafeTarget() {
+  const url = process.env.DATABASE_URL ?? '';
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    /* not a URL */
+  }
+  const local = ['localhost', '127.0.0.1', '::1', 'db', 'postgres'].includes(host);
+  if (!local && process.env.SEED_CONFIRM !== 'yes') {
+    console.error(
+      `Refusing to seed ${host || 'this database'}: the seed deletes ALL data.\n` +
+        `If this is a brand-new database, re-run with SEED_CONFIRM=yes.`,
+    );
+    process.exit(1);
+  }
+}
+
 async function main() {
+  assertSafeTarget();
   // Clear (order matters for FKs)
   await prisma.$transaction([
     prisma.notification.deleteMany(),
