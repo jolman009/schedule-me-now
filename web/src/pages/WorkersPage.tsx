@@ -5,6 +5,7 @@ import { api } from '../api';
 import type { Worker } from '../types';
 import { fmt, fromInputValue } from '../time';
 import { Modal, errorText, useUi } from '../components/ui';
+import { TemporaryPasswordResult } from '../components/TemporaryPassword';
 
 const blank: Omit<Worker, 'id' | 'timeOff'> = {
   name: '', phone: '', email: '', maxWeeklyHours: 40, color: '#bfdbfe', active: true, notes: '', availability: [],
@@ -180,7 +181,6 @@ function TemporaryPasswordDialog({ worker, onClose }: { worker: Worker; onClose:
   const { toast } = useUi();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ email: string; temporaryPassword: string; created: boolean } | null>(null);
-  const [copied, setCopied] = useState(false);
   const reset = !!worker.user;
   const email = worker.user?.email ?? worker.email;
 
@@ -200,14 +200,6 @@ function TemporaryPasswordDialog({ worker, onClose }: { worker: Worker; onClose:
     }
   };
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(result!.temporaryPassword);
-      setCopied(true);
-    } catch {
-      toast('warning', 'Copy failed — select the password and copy it by hand');
-    }
-  };
 
   return (
     <Modal title={reset ? `Reset password: ${worker.name}` : `Create login: ${worker.name}`} onClose={onClose}>
@@ -234,24 +226,7 @@ function TemporaryPasswordDialog({ worker, onClose }: { worker: Worker; onClose:
           </div>
         </>
       ) : (
-        <>
-          <p>
-            Give {worker.name} these details in person or by phone or text. <strong>This password is shown only once</strong>,
-            and isn't stored anywhere you can see it again.
-          </p>
-          <div className="card" style={{ margin: '12px 0' }}>
-            <div className="muted">Sign-in email</div>
-            <div style={{ fontWeight: 700 }}>{result.email}</div>
-            <div className="muted" style={{ marginTop: 8 }}>Temporary password</div>
-            <div style={{ fontFamily: 'ui-monospace, Menlo, Consolas, monospace', fontSize: '1.4rem', fontWeight: 700, letterSpacing: '0.05em', userSelect: 'all' }}>
-              {result.temporaryPassword}
-            </div>
-          </div>
-          <div className="row">
-            <button onClick={copy}>{copied ? 'Copied ✓' : 'Copy password'}</button>
-            <button className="secondary" onClick={onClose}>Done</button>
-          </div>
-        </>
+        <TemporaryPasswordResult name={worker.name} email={result.email} password={result.temporaryPassword} onDone={onClose} />
       )}
     </Modal>
   );

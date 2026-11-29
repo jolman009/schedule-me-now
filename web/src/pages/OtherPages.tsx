@@ -15,6 +15,15 @@ export function LoginPage() {
   const [email, setEmail] = useState('supervisor@example.com');
   const [password, setPassword] = useState('password123');
   const [error, setError] = useState('');
+  const [notice] = useState(() => {
+    try {
+      const r = sessionStorage.getItem('signed-out-reason');
+      sessionStorage.removeItem('signed-out-reason');
+      return r;
+    } catch {
+      return null;
+    }
+  });
   if (user) return <Navigate to="/" replace />;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -28,6 +37,7 @@ export function LoginPage() {
   return (
     <div className="login card">
       <h1>Sign in</h1>
+      {notice && <p className="issue warning" role="status">{notice}</p>}
       <form onSubmit={submit}>
         <div className="field"><label htmlFor="em">Email</label><input id="em" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: '100%' }} /></div>
         <div className="field"><label htmlFor="pw">Password</label><input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} style={{ width: '100%' }} /></div>

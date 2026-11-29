@@ -203,7 +203,14 @@ Then open http://localhost:5173. The API runs on port 4000, and Vite forwards `/
 - **Change your password:** "Change password" in the header. Passwords need at least 10 characters; common ones (like `password123`) are refused.
 - **Forced change:** an account with a shared or temporary password must choose its own before it can do anything else. The server enforces this, not just the screen. Demo accounts seeded into a *remote* database (Supabase) start this way; a local seed keeps `password123` for convenience.
 - **Give a worker a login / reset a forgotten password:** Workers page → **Create login** or **Reset password**. You get a one-time temporary password (like `k7mq-3xtr-p9wd`) to give them in person; it's stored only as a hash, and they must change it at sign-in. Their sign-in name is the worker's email address.
-- Password changes and resets are recorded in the audit log (never the passwords themselves).
+- **Admin accounts:** the **Admins** page (supervisors only) creates more admins, resets their passwords, or removes them. Use it to create your own admin account, sign in with it, then **remove the demo `supervisor@example.com` account**. You can't remove yourself, and there's always at least one admin.
+- **Sessions:** the server re-checks the account on every request, so removing an account, or changing or resetting its password, signs it out everywhere straight away.
+- **Locked out?** Create an admin, or reset one, from your computer. This never deletes anything:
+  ```bash
+  DATABASE_URL="<connection string>" npm run admin:create -w server -- --email you@example.com --name "Your Name"
+  ```
+  Add `--reset` instead of `--name` to give an existing admin a new temporary password.
+- Password changes, resets, and admin changes are recorded in the audit log (never the passwords themselves).
 
 The seed starts at the **current week**:
 - **This week** has one intentional **GAP** (Wednesday 4pm–12am is unfilled) and Ben's **early start** (his Tuesday 12am shift starts Monday 8pm).

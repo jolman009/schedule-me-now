@@ -68,32 +68,54 @@ declare global {
   }
 }
 
-export function signToken(user: AuthUser): string {
-  return jwt.sign(user, config.jwtSecret, { expiresIn: '12h' });
+/**
+ * Sign-in token. `pwv` records when the password was last changed: changing or
+ * resetting a password makes every older token stop working.
+ */
+export function signToken(user: AuthUser, passwordChangedAt: Date | null): string {
+  return jwt.sign({ ...user, pwv: passwordChangedAt ? passwordChangedAt.getTime() : null }, config.jwtSecret, {
+    expiresIn: '12h',
+  });
 }
 
+/**
+ * Verify the token, then re-check the account in the database on every request,
+ * so removing an account, changing its role, or resetting its password takes
+ * effect immediately instead of when the token expires.
+ */
 export const requireAuth: RequestHandler = (req, _res, next) => {
   const header = req.headers.authorization ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : (req.query.token as string | undefined);
   if (!token) return next(new HttpError(401, 'Not signed in'));
+  let payload: AuthUser & { pwv?: number | null };
   try {
-    const payload = jwt.verify(token, config.jwtSecret) as AuthUser;
-    req.user = {
-      id: payload.id,
-      email: payload.email,
-      name: payload.name,
-      role: payload.role,
-      workerId: payload.workerId,
-      mustChangePassword: payload.mustChangePassword === true,
-    };
+    payload = jwt.verify(token, config.jwtSecret) as typeof payload;
   } catch {
     return next(new HttpError(401, 'Session expired, please sign in again'));
   }
-  // Until the password is changed, only /api/auth/* (me, change-password) works.
-  if (req.user.mustChangePassword && !req.originalUrl.startsWith('/api/auth/')) {
-    return next(new HttpError(403, 'Please choose a new password first', { code: 'PASSWORD_CHANGE_REQUIRED' }));
-  }
-  next();
+  prisma.user
+    .findUnique({ where: { id: payload.id } })
+    .then((u) => {
+      if (!u) return next(new HttpError(401, 'This account no longer exists'));
+      const current = u.passwordChangedAt ? u.passwordChangedAt.getTime() : null;
+      if (current !== (payload.pwv ?? null)) {
+        return next(new HttpError(401, 'Your password was changed. Please sign in again.'));
+      }
+      req.user = {
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        role: u.role as Role,
+        workerId: u.workerId,
+        mustChangePassword: u.mustChangePassword,
+      };
+      // Until the password is changed, only /api/auth/* (me, change-password) works.
+      if (u.mustChangePassword && !req.originalUrl.startsWith('/api/auth/')) {
+        return next(new HttpError(403, 'Please choose a new password first', { code: 'PASSWORD_CHANGE_REQUIRED' }));
+      }
+      next();
+    })
+    .catch(next);
 };
 
 export const requireSupervisor: RequestHandler = (req, _res, next) => {

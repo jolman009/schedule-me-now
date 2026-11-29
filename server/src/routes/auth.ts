@@ -27,7 +27,7 @@ authRouter.post(
       throw new HttpError(401, 'Wrong email or password');
     }
     const auth = toAuth(user);
-    res.json({ token: signToken(auth), user: auth });
+    res.json({ token: signToken(auth, user.passwordChangedAt), user: auth });
   }),
 );
 
@@ -60,7 +60,7 @@ authRouter.post(
     // Never log the password itself.
     await audit(req.user, 'user.password_change', 'User', user.id, `${user.email} changed their password`);
     const auth = toAuth(updated);
-    res.json({ token: signToken(auth), user: auth });
+    res.json({ token: signToken(auth, updated.passwordChangedAt), user: auth });
   }),
 );
 

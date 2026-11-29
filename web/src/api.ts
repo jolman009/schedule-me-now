@@ -49,6 +49,11 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   if (!res.ok) {
     if (res.status === 401 && token) {
       tokenStore.set(null);
+      try {
+        sessionStorage.setItem('signed-out-reason', data.error ?? 'Please sign in again');
+      } catch {
+        /* storage unavailable */
+      }
       window.location.assign('/login');
     }
     throw new ApiError(res.status, data.error ?? res.statusText, data);

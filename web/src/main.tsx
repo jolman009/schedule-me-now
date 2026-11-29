@@ -9,6 +9,7 @@ import { WorkersPage } from './pages/WorkersPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { ActivityPage, LoginPage, MyShiftsPage, ReportsPage, SettingsPage } from './pages/OtherPages';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
+import { AdminsPage } from './pages/AdminsPage';
 import './styles.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: 1 } } });
@@ -48,6 +49,7 @@ function Shell() {
               <NavLink to="/reports">Reports</NavLink>
               <NavLink to="/activity">Activity</NavLink>
               <NavLink to="/settings">Rules</NavLink>
+              <NavLink to="/admins">Admins</NavLink>
             </>
           ) : (
             <NavLink to="/" end>My shifts</NavLink>
@@ -67,6 +69,7 @@ function Shell() {
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/admins" element={<AdminsPage />} />
             </>
           ) : (
             <Route path="/" element={<MyShiftsPage />} />

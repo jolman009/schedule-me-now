@@ -111,7 +111,7 @@ workersRouter.post(
     const password = temporaryPassword();
     const passwordHash = await bcrypt.hash(password, 10);
     const user = worker.user
-      ? await prisma.user.update({ where: { id: worker.user.id }, data: { passwordHash, mustChangePassword: true } })
+      ? await prisma.user.update({ where: { id: worker.user.id }, data: { passwordHash, mustChangePassword: true, passwordChangedAt: new Date() } })
       : await prisma.user.create({
           data: { email, name: worker.name, role: 'WORKER', workerId: worker.id, passwordHash, mustChangePassword: true },
         });
