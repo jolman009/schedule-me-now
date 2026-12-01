@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
 import bcrypt from 'bcryptjs';
-import { loadWorkers } from '../schedule';
+import { effectiveInterval } from '@shift/core';
+import { guardGaps, loadWorkers, toTimes } from '../schedule';
+import { notifyOpenShift } from '../notify';
 import { temporaryPassword } from '../passwords';
 
 export const workersRouter = Router();
@@ -123,5 +125,51 @@ workersRouter.post(
       worker.user ? `Reset password for ${email}` : `Created login ${email} for ${worker.name}`,
     );
     res.json({ email, temporaryPassword: password, created: !worker.user });
+  }),
+);
+
+/**
+ * Permanently delete a worker: their login, availability, time off and every
+ * shift assignment (past and future). Use "Inactive" instead to keep history.
+ * Upcoming shifts they were on become OPEN, so this goes through the gap check:
+ * 409 with the exact gaps unless re-sent with ?force=true (or blocked by policy).
+ */
+workersRouter.delete(
+  '/:id/permanent',
+  ah(async (req, res) => {
+    const worker = await prisma.worker.findUnique({ where: { id: req.params.id } });
+    if (!worker) throw new HttpError(404, 'Worker not found');
+    const now = Date.now();
+    const upcoming = await prisma.assignment.findMany({
+      where: { workerId: worker.id, status: 'ASSIGNED', shift: { endUtc: { gt: new Date(now) } } },
+      include: { shift: true, worker: true },
+    });
+    if (upcoming.length) {
+      const ivs = upcoming.map((a) => effectiveInterval(toTimes(a)));
+      await guardGaps({
+        windowStart: Math.max(now, Math.min(...ivs.map((i) => i.start))),
+        windowEnd: Math.max(...ivs.map((i) => i.end)),
+        force: req.query.force === 'true',
+        apply: (list) => list.filter((a) => a.workerId !== worker.id),
+      });
+    }
+    // The login has to go first: it points at the worker. Everything else cascades.
+    await prisma.$transaction([
+      prisma.user.deleteMany({ where: { workerId: worker.id } }),
+      prisma.worker.delete({ where: { id: worker.id } }),
+    ]);
+    await audit(
+      req.user,
+      'worker.delete',
+      'Worker',
+      worker.id,
+      `Permanently deleted worker ${worker.name}${upcoming.length ? ` (${upcoming.length} upcoming shift(s) now open)` : ''}`,
+      { name: worker.name, email: worker.email, phone: worker.phone },
+    );
+    for (const a of upcoming) {
+      const left = await prisma.assignment.count({ where: { shiftId: a.shiftId, status: 'ASSIGNED' } });
+      if (!left) await notifyOpenShift(a.shift, `${worker.name} was removed from the roster`);
+    }
+    res.json({ deleted: true, openedShifts: upcoming.length });
   }),
 );

@@ -92,6 +92,8 @@ export function AdminsPage() {
         </table>
       </div>
 
+      <StartFresh />
+
       {creating && <CreateAdminDialog onClose={() => setCreating(false)} />}
       {resetting && <ResetAdminDialog admin={resetting} onClose={() => setResetting(null)} />}
       {removing && <RemoveAdminDialog admin={removing} onClose={() => setRemoving(null)} />}
@@ -213,5 +215,108 @@ function RemoveAdminDialog({ admin, onClose }: { admin: Admin; onClose: () => vo
         <button className="secondary" onClick={onClose} autoFocus>Cancel</button>
       </div>
     </Modal>
+  );
+}
+
+interface DataSummary {
+  workers: number;
+  workerLogins: number;
+  shifts: number;
+  assignments: number;
+  timeOff: number;
+  notifications: number;
+  demoAdminWillBeRemoved: boolean;
+  demoDataPresent: boolean;
+}
+
+const CONFIRM_PHRASE = 'DELETE ALL DATA';
+const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** Remove all workers and schedules (e.g. the demo data) so the site starts empty. */
+function StartFresh() {
+  const qc = useQueryClient();
+  const { toast } = useUi();
+  const summary = useQuery({ queryKey: ['data-summary'], queryFn: () => api<DataSummary>('/admin/data-summary') });
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const d = summary.data;
+  if (!d) return null;
+  const empty = d.workers === 0 && d.shifts === 0 && !d.demoAdminWillBeRemoved;
+
+  const go = async () => {
+    setBusy(true);
+    try {
+      await api('/admin/reset-data', { method: 'POST', json: { confirm: typed.trim() } });
+      toast('success', 'Done: the site is empty and ready for your real workers and schedule');
+      setOpen(false);
+      setTyped('');
+      qc.invalidateQueries();
+    } catch (e) {
+      toast('error', errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card" style={{ marginTop: 24, borderColor: d.demoDataPresent ? 'var(--warn)' : undefined }} aria-labelledby="start-fresh-h">
+      <h2 id="start-fresh-h" style={{ marginTop: 0 }}>Start fresh</h2>
+      {empty ? (
+        <p>The site has no workers or shifts yet. Add workers on the Workers page, then generate a week on the Schedule page.</p>
+      ) : (
+        <>
+          <p>
+            {d.demoDataPresent
+              ? 'The site still has the example (demo) data. '
+              : ''}
+            Remove every worker and schedule so you can enter your real ones. All admins share the same data, so this
+            clears it for everyone.
+          </p>
+          <div className="grid-2" style={{ marginBottom: 12 }}>
+            <div>
+              <strong>Removed</strong>
+              <ul style={{ margin: '4px 0' }}>
+                <li>{n(d.workers, 'worker', 'workers')} and {n(d.workerLogins, 'worker sign-in', 'worker sign-ins')}</li>
+                <li>{n(d.shifts, 'shift', 'shifts')} and {n(d.assignments, 'shift assignment', 'shift assignments')}</li>
+                <li>{n(d.timeOff, 'time-off entry', 'time-off entries')} and {n(d.notifications, 'notification', 'notifications')}</li>
+                {d.demoAdminWillBeRemoved && <li>the demo admin account supervisor@example.com</li>}
+              </ul>
+            </div>
+            <div>
+              <strong>Kept</strong>
+              <ul style={{ margin: '4px 0' }}>
+                <li>your admin account and the other admin accounts</li>
+                <li>shift templates and validation rules</li>
+                <li>the audit log (the reset is recorded there)</li>
+              </ul>
+            </div>
+          </div>
+          {!open ? (
+            <button className="danger" onClick={() => setOpen(true)}>Start fresh…</button>
+          ) : (
+            <div>
+              <label htmlFor="sf-confirm">
+                This can't be undone. Type <code>{CONFIRM_PHRASE}</code> to confirm.
+              </label>
+              <div className="row">
+                <input
+                  id="sf-confirm"
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  style={{ minWidth: 220 }}
+                />
+                <button className="danger" disabled={busy || typed.trim() !== CONFIRM_PHRASE} onClick={go}>
+                  {busy ? 'Removing…' : 'Remove all workers and schedules'}
+                </button>
+                <button className="secondary" onClick={() => { setOpen(false); setTyped(''); }}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }

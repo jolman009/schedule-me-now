@@ -131,3 +131,80 @@ adminRouter.delete(
     res.status(204).end();
   }),
 );
+
+// ---------- start fresh (remove demo / all roster data) ----------
+const DEMO_ADMIN_EMAIL = 'supervisor@example.com';
+export const RESET_CONFIRMATION = 'DELETE ALL DATA';
+
+/** What "Start fresh" would remove, so the page can show it before anyone confirms. */
+adminRouter.get(
+  '/data-summary',
+  ah(async (req, res) => {
+    const [workers, workerLogins, shifts, assignments, timeOff, notifications, demoAdmin] = await Promise.all([
+      prisma.worker.count(),
+      prisma.user.count({ where: { role: 'WORKER' } }),
+      prisma.shift.count(),
+      prisma.assignment.count(),
+      prisma.timeOff.count(),
+      prisma.notification.count(),
+      prisma.user.findUnique({ where: { email: DEMO_ADMIN_EMAIL } }),
+    ]);
+    res.json({
+      workers,
+      workerLogins,
+      shifts,
+      assignments,
+      timeOff,
+      notifications,
+      demoAdminWillBeRemoved: !!demoAdmin && demoAdmin.id !== req.user!.id,
+      demoDataPresent: !!demoAdmin || (await prisma.worker.count({ where: { email: { endsWith: '@example.com' } } })) > 0,
+    });
+  }),
+);
+
+/**
+ * Start fresh: permanently remove every worker (and their logins), shift,
+ * assignment, time-off entry and notification, plus the demo admin account.
+ * Keeps admin accounts, shift templates, rules and the audit log.
+ */
+adminRouter.post(
+  '/reset-data',
+  ah(async (req, res) => {
+    const { confirm } = z.object({ confirm: z.string() }).parse(req.body ?? {});
+    if (confirm.trim() !== RESET_CONFIRMATION) {
+      throw new HttpError(400, `Type ${RESET_CONFIRMATION} to confirm`);
+    }
+    const meId = req.user!.id;
+    const [notifications, assignments, shifts, timeOff, availability, workerLogins, workers, demoAdmin] =
+      await prisma.$transaction([
+        prisma.notification.deleteMany(),
+        prisma.assignment.deleteMany(),
+        prisma.shift.deleteMany(),
+        prisma.timeOff.deleteMany(),
+        prisma.availability.deleteMany(),
+        prisma.user.deleteMany({ where: { role: 'WORKER' } }),
+        prisma.worker.deleteMany(),
+        prisma.user.deleteMany({ where: { email: DEMO_ADMIN_EMAIL, id: { not: meId } } }),
+      ]);
+    const removed = {
+      workers: workers.count,
+      workerLogins: workerLogins.count,
+      shifts: shifts.count,
+      assignments: assignments.count,
+      timeOff: timeOff.count,
+      availability: availability.count,
+      notifications: notifications.count,
+      demoAdmin: demoAdmin.count,
+    };
+    await audit(
+      req.user,
+      'data.reset',
+      'Database',
+      '-',
+      `Started fresh: removed ${removed.workers} workers, ${removed.shifts} shifts, ${removed.assignments} assignments` +
+        (removed.demoAdmin ? ' and the demo admin account' : ''),
+      removed,
+    );
+    res.json({ removed });
+  }),
+);

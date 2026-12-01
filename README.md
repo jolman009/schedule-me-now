@@ -212,6 +212,12 @@ Then open http://localhost:5173. The API runs on port 4000, and Vite forwards `/
   Add `--reset` instead of `--name` to give an existing admin a new temporary password.
 - Password changes, resets, and admin changes are recorded in the audit log (never the passwords themselves).
 
+### Removing data
+
+- **All admins share one set of data** (one site, one schedule). Creating a new admin doesn't give you an empty copy.
+- **Start fresh** (bottom of the Admins page) removes every worker and their sign-ins, all shifts, assignments, time off and notifications, plus the demo `supervisor@example.com` account. It keeps admin accounts, shift templates, rules and the audit log. You must type `DELETE ALL DATA` to confirm. Use it once to clear the demo data before entering your real roster.
+- **Delete a worker** (Workers page → **Delete**) permanently removes the worker, their sign-in, availability, time off and every shift they worked, so their hours leave the reports. If their upcoming shifts would leave the site unattended, you get the GAP warning first. To keep someone's history, set them to **Inactive** instead (Edit → Status).
+
 The seed starts at the **current week**:
 - **This week** has one intentional **GAP** (Wednesday 4pm–12am is unfilled) and Ben's **early start** (his Tuesday 12am shift starts Monday 8pm).
 - **Next week** is fully staffed and shows **100% coverage**.

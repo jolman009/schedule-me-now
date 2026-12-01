@@ -4,7 +4,7 @@ import { WEEKDAY_NAMES } from '@shift/core';
 import { api } from '../api';
 import type { Worker } from '../types';
 import { fmt, fromInputValue } from '../time';
-import { Modal, errorText, useUi } from '../components/ui';
+import { Modal, errorText, useGapGuard, useUi } from '../components/ui';
 import { TemporaryPasswordResult } from '../components/TemporaryPassword';
 
 const blank: Omit<Worker, 'id' | 'timeOff'> = {
@@ -15,6 +15,7 @@ export function WorkersPage() {
   const workers = useQuery({ queryKey: ['workers'], queryFn: () => api<Worker[]>('/workers') });
   const [editing, setEditing] = useState<Partial<Worker> | null>(null);
   const [loginFor, setLoginFor] = useState<Worker | null>(null);
+  const [deleting, setDeleting] = useState<Worker | null>(null);
 
   return (
     <>
@@ -57,6 +58,9 @@ export function WorkersPage() {
                     <button className="small secondary" onClick={() => setLoginFor(w)}>
                       {w.user ? 'Reset password' : 'Create login'}
                     </button>
+                    <button className="small danger" onClick={() => setDeleting(w)} aria-label={`Delete ${w.name}`}>
+                      Delete
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -66,6 +70,7 @@ export function WorkersPage() {
       </div>
       {editing && <WorkerForm worker={editing} onClose={() => setEditing(null)} />}
       {loginFor && <TemporaryPasswordDialog worker={loginFor} onClose={() => setLoginFor(null)} />}
+      {deleting && <DeleteWorkerDialog worker={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }
@@ -228,6 +233,63 @@ function TemporaryPasswordDialog({ worker, onClose }: { worker: Worker; onClose:
       ) : (
         <TemporaryPasswordResult name={worker.name} email={result.email} password={result.temporaryPassword} onDone={onClose} />
       )}
+    </Modal>
+  );
+}
+
+/**
+ * Permanently delete a worker. Upcoming shifts they were on become OPEN, and the
+ * usual GAP warning appears first if that would leave the site unattended.
+ */
+function DeleteWorkerDialog({ worker, onClose }: { worker: Worker; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useUi();
+  const guard = useGapGuard();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await guard((force) =>
+        api<{ deleted: boolean; openedShifts: number }>(`/workers/${worker.id}/permanent${force ? '?force=true' : ''}`, {
+          method: 'DELETE',
+        }),
+      );
+      if (r === null) {
+        setBusy(false);
+        return; // cancelled at the GAP warning
+      }
+      toast(
+        r.openedShifts ? 'warning' : 'success',
+        r.openedShifts
+          ? `Deleted ${worker.name}. ${r.openedShifts} upcoming shift(s) are now OPEN and need someone.`
+          : `Deleted ${worker.name}`,
+      );
+      qc.invalidateQueries();
+      onClose();
+    } catch (e) {
+      toast('error', errorText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Delete ${worker.name}?`} onClose={onClose}>
+      <p>This permanently removes:</p>
+      <ul>
+        <li>{worker.name}'s worker record, availability and time off</li>
+        <li>{worker.user ? `their sign-in (${worker.user.email}), which stops working immediately` : 'their sign-in, if they have one'}</li>
+        <li>every shift they were on, <strong>past and future</strong>, so their hours disappear from reports</li>
+      </ul>
+      <p>
+        Upcoming shifts they were on become <strong>OPEN</strong>. If that would leave the site unattended, you'll see the
+        exact GAP first. This can't be undone.
+      </p>
+      <p className="muted">
+        Someone leaving whose hours you want to keep? Use <strong>Edit → Status: Inactive</strong> instead.
+      </p>
+      <div className="row">
+        <button className="danger" onClick={go} disabled={busy}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+        <button className="secondary" onClick={onClose} autoFocus>Cancel</button>
+      </div>
     </Modal>
   );
 }
