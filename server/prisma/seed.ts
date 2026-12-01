@@ -78,6 +78,7 @@ async function main() {
     prisma.user.deleteMany(),
     prisma.worker.deleteMany(),
     prisma.shiftTemplate.deleteMany(),
+    prisma.position.deleteMany(),
     prisma.setting.deleteMany(),
   ]);
 

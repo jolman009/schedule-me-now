@@ -14,18 +14,18 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  name         String
-  passwordHash String
-  role         String    @default("WORKER") // SUPERVISOR | WORKER
-  workerId     String?   @unique
-  worker       Worker?   @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  id                 String     @id @default(cuid())
+  email              String     @unique
+  name               String
+  passwordHash       String
+  role               String     @default("WORKER") // SUPERVISOR | WORKER
+  workerId           String?    @unique
+  worker             Worker?    @relation(fields: [workerId], references: [id], onDelete: SetNull)
   /// true = must choose a new password before using the app (first sign-in, or after a reset)
-  mustChangePassword Boolean   @default(true)
+  mustChangePassword Boolean    @default(true)
   passwordChangedAt  DateTime?
-  createdAt    DateTime  @default(now())
-  auditLogs    AuditLog[]
+  createdAt          DateTime   @default(now())
+  auditLogs          AuditLog[]
 }
 
 model Worker {
@@ -66,32 +66,54 @@ model TimeOff {
 
 /// Configurable shift definition. A shift belongs to the day it STARTS on.
 model ShiftTemplate {
-  id                   String   @id @default(cuid())
+  id                   String    @id @default(cuid())
   name                 String
   dayOfWeek            Int // ISO 1=Mon … 7=Sun
   startTime            String // "HH:mm" local wall time
   durationMinutes      Int // nominal wall-clock minutes; real elapsed is computed (DST)
-  crossesMidnight      Boolean  @default(false)
-  earlyStartAllowed    Boolean  @default(false)
-  maxEarlyStartMinutes Int      @default(240)
-  active               Boolean  @default(true)
+  crossesMidnight      Boolean   @default(false)
+  earlyStartAllowed    Boolean   @default(false)
+  maxEarlyStartMinutes Int       @default(240)
+  active               Boolean   @default(true)
+  /// Optional role the shift is for (e.g. Cashier).
+  positionId           String?
+  position             Position? @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  /// How many people the shift needs.
+  headcount            Int       @default(1)
+  /// Unpaid break: deducted from paid hours, not from coverage.
+  breakMinutes         Int       @default(0)
   shifts               Shift[]
-  updatedAt            DateTime @updatedAt
+  updatedAt            DateTime  @updatedAt
+}
+
+/// A role/position a shift can be for. Optional: a business with none sees no change.
+model Position {
+  id        String          @id @default(cuid())
+  name      String          @unique
+  color     String          @default("#cbd5e1")
+  active    Boolean         @default(true)
+  templates ShiftTemplate[]
+  shifts    Shift[]
+  createdAt DateTime        @default(now())
 }
 
 /// A concrete shift instance materialized from a template for a specific week.
 model Shift {
-  id          String        @id @default(cuid())
-  templateId  String?
-  template    ShiftTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  name        String
-  weekStart   String // local Monday (YYYY-MM-DD) of the schedule week
-  localDate   String // local date the shift starts on (the day it belongs to)
-  startUtc    DateTime
-  endUtc      DateTime
-  notes       String        @default("")
-  assignments Assignment[]
-  createdAt   DateTime      @default(now())
+  id           String         @id @default(cuid())
+  templateId   String?
+  template     ShiftTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  name         String
+  weekStart    String // local Monday (YYYY-MM-DD) of the schedule week
+  localDate    String // local date the shift starts on (the day it belongs to)
+  startUtc     DateTime
+  endUtc       DateTime
+  notes        String         @default("")
+  positionId   String?
+  position     Position?      @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  headcount    Int            @default(1)
+  breakMinutes Int            @default(0)
+  assignments  Assignment[]
+  createdAt    DateTime       @default(now())
 
   @@index([startUtc])
   @@index([weekStart])

@@ -35,6 +35,16 @@ export interface CoverageResult {
   /** Floored to 2 decimals, so 100 is shown ONLY when there are zero uncovered minutes. */
   coveragePct: number;
   fullyCovered: boolean;
+  /** Parts of the window outside the coverage hours (business closed). Empty for 24/7. */
+  closed: { start: number; end: number }[];
+}
+
+export interface CoverageOptions {
+  /**
+   * Intervals when someone MUST be on site (from `requiredIntervals`). Omit for 24/7:
+   * then the whole window is required, exactly as before coverage hours existed.
+   */
+  required?: { start: number; end: number }[];
 }
 
 /**
@@ -53,6 +63,7 @@ export function computeCoverage(
   intervals: CoverageInterval[],
   windowStart: number | Date,
   windowEnd: number | Date,
+  options: CoverageOptions = {},
 ): CoverageResult {
   const ws = toMs(windowStart);
   const we = toMs(windowEnd);
@@ -84,14 +95,25 @@ export function computeCoverage(
     }
   }
 
-  const gaps = mergeAdjacent(
+  const required = options.required
+    ? mergeAdjacent(
+        options.required
+          .map((r) => ({ start: Math.max(r.start, ws), end: Math.min(r.end, we) }))
+          .filter((r) => r.end > r.start),
+      )
+    : [{ start: ws, end: we }];
+  const empty = mergeAdjacent(
     segments.filter((seg) => seg.count === 0).map((seg) => ({ start: seg.start, end: seg.end })),
-  ).map((g) => ({ ...g, minutes: Math.round((g.end - g.start) / MINUTE) }));
+  );
+  // A GAP is an empty minute INSIDE the coverage hours; empty minutes while closed are fine.
+  const gaps = intersectIntervals(empty, required).map((g) => ({ ...g, minutes: Math.round((g.end - g.start) / MINUTE) }));
+  const closed = options.required ? subtractIntervals([{ start: ws, end: we }], required).filter((c) => c.end > c.start) : [];
 
-  const totalMinutes = (we - ws) / MINUTE;
+  const totalMinutes = required.reduce((sum, r) => sum + (r.end - r.start) / MINUTE, 0);
   const gapMinutes = gaps.reduce((sum, g) => sum + (g.end - g.start) / MINUTE, 0);
   const coveredMinutes = totalMinutes - gapMinutes;
-  const pct = Math.floor((coveredMinutes / totalMinutes) * 10000) / 100;
+  // A window with no open hours at all has nothing to cover: report it as fully covered.
+  const pct = totalMinutes > 0 ? Math.floor((coveredMinutes / totalMinutes) * 10000) / 100 : 100;
 
   return {
     windowStart: ws,
@@ -103,7 +125,24 @@ export function computeCoverage(
     totalMinutes,
     coveragePct: pct,
     fullyCovered: gaps.length === 0,
+    closed,
   };
+}
+
+/** Parts of `a` that are also in `b` (both lists may be unsorted / unmerged). */
+export function intersectIntervals(
+  a: { start: number; end: number }[],
+  b: { start: number; end: number }[],
+): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  for (const x of mergeAdjacent(a)) {
+    for (const y of mergeAdjacent(b)) {
+      const s = Math.max(x.start, y.start);
+      const e = Math.min(x.end, y.end);
+      if (e > s) out.push({ start: s, end: e });
+    }
+  }
+  return mergeAdjacent(out);
 }
 
 function sameIds(a: string[], b: string[]): boolean {
@@ -155,9 +194,10 @@ export function newGapsIntroduced(
   after: CoverageInterval[],
   windowStart: number | Date,
   windowEnd: number | Date,
+  options: CoverageOptions = {},
 ): Gap[] {
-  const b = computeCoverage(before, windowStart, windowEnd);
-  const a = computeCoverage(after, windowStart, windowEnd);
+  const b = computeCoverage(before, windowStart, windowEnd, options);
+  const a = computeCoverage(after, windowStart, windowEnd, options);
   return subtractIntervals(a.gaps, b.gaps)
     .filter((g) => g.end > g.start)
     .map((g) => ({ ...g, minutes: Math.round((g.end - g.start) / MINUTE) }));

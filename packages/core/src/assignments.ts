@@ -16,6 +16,15 @@ export interface AssignmentTimes {
   officialEnd: number | Date;
   actualStart?: number | Date | null;
   actualEnd?: number | Date | null;
+  /** Unpaid break minutes on the shift: reduces paid hours, never coverage. */
+  breakMinutes?: number;
+}
+
+/** Paid minutes for an assignment: time on site minus the unpaid break. */
+export function paidMinutes(a: AssignmentTimes): number {
+  const iv = effectiveInterval(a);
+  const onSite = (iv.end - iv.start) / MINUTE;
+  return Math.max(0, onSite - Math.max(0, a.breakMinutes ?? 0));
 }
 
 /**

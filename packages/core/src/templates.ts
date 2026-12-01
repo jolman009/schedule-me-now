@@ -26,6 +26,12 @@ export interface ShiftTemplateDef {
   earlyStartAllowed?: boolean;
   maxEarlyStartMinutes?: number;
   active?: boolean;
+  /** Optional role/position the shift is for. */
+  positionId?: string | null;
+  /** How many people the shift needs (default 1). */
+  headcount?: number;
+  /** Unpaid break minutes: deducted from paid hours, not from coverage. */
+  breakMinutes?: number;
 }
 
 /** A concrete shift for a specific week, with UTC instants. */
@@ -101,7 +107,9 @@ export function generateWeek(
 }
 
 export interface ChainProblem {
-  kind: 'gap' | 'overlap' | 'flag-mismatch' | 'invalid';
+  kind: 'gap' | 'overlap' | 'flag-mismatch' | 'invalid' | 'outside-hours';
+  /** Errors make the templates "not ok"; warnings are informational. Absent = error. */
+  severity?: 'error' | 'warning';
   message: string;
   templateIds: string[];
 }

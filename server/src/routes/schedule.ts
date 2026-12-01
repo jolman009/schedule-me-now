@@ -72,6 +72,17 @@ async function validateFor(params: {
       maxEarlyStartMinutes: shift.template?.maxEarlyStartMinutes ?? 0,
     }),
   );
+  // Headcount: extra people are allowed (handoffs, training) but flagged.
+  const others = shift.assignments.filter(
+    (a) => a.status === 'ASSIGNED' && a.workerId !== worker.id && !params.ignoreAssignmentIds?.includes(a.id),
+  );
+  if (others.length >= shift.headcount) {
+    issues.push({
+      code: 'OVERSTAFFED',
+      severity: 'warning',
+      message: `${shift.name} needs ${shift.headcount} ${shift.headcount === 1 ? 'person' : 'people'} and already has ${others.length}`,
+    });
+  }
   return issues;
 }
 
@@ -125,7 +136,15 @@ scheduleRouter.post(
   '/shifts',
   ah(async (req, res) => {
     const body = z
-      .object({ name: z.string().min(1).max(60), startUtc: z.coerce.date(), endUtc: z.coerce.date(), notes: z.string().default('') })
+      .object({
+        name: z.string().min(1).max(60),
+        startUtc: z.coerce.date(),
+        endUtc: z.coerce.date(),
+        notes: z.string().default(''),
+        positionId: z.string().nullable().optional(),
+        headcount: z.number().int().min(1).max(50).default(1),
+        breakMinutes: z.number().int().min(0).max(240).default(0),
+      })
       .refine((v) => v.endUtc > v.startUtc, 'End must be after start')
       .parse(req.body);
     const { DateTime } = await import('luxon');

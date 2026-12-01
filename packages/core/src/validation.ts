@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { AssignmentTimes, effectiveInterval, isActive } from './assignments';
+import { AssignmentTimes, effectiveInterval, isActive, paidMinutes } from './assignments';
 import { mergeAdjacent, subtractIntervals } from './coverage';
 import {
   HOUR,
@@ -64,7 +64,8 @@ export type IssueCode =
   | 'MAX_HOURS'
   | 'CONSECUTIVE_NIGHTS'
   | 'INACTIVE'
-  | 'ALREADY_ASSIGNED';
+  | 'ALREADY_ASSIGNED'
+  | 'OVERSTAFFED';
 
 export interface Issue {
   code: IssueCode;
@@ -98,17 +99,14 @@ export function payWeekWindow(at: number | Date, tz = SITE_TZ): { start: number;
   };
 }
 
-/** Hours (real elapsed, actual times) for shifts whose OFFICIAL start is in the pay week. */
+/** Paid hours (real elapsed, actual times, minus unpaid breaks) for shifts whose OFFICIAL start is in the pay week. */
 export function weeklyHours(assignments: AssignmentTimes[], at: number | Date, tz = SITE_TZ): number {
   const w = payWeekWindow(at, tz);
   return (
     assignments
       .filter(isActive)
       .filter((a) => toMs(a.officialStart) >= w.start && toMs(a.officialStart) < w.end)
-      .reduce((sum, a) => {
-        const iv = effectiveInterval(a);
-        return sum + (iv.end - iv.start);
-      }, 0) / HOUR
+      .reduce((sum, a) => sum + paidMinutes(a), 0) / 60
   );
 }
 
