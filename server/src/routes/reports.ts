@@ -12,8 +12,8 @@ import {
   weeklyReport,
   EARLY_START_LABEL,
 } from '@shift/core';
-import { ah, config, prisma, requireAuth, requireSupervisor, HttpError } from '../infra';
-import { coverageFor, getRules, loadAssignments, loadWorkers, toProfile, toTimes, AssignmentRow } from '../schedule';
+import { ah, prisma, requireAuth, requireSupervisor, HttpError } from '../infra';
+import { coverageFor, getRules, loadAssignments, loadWorkers, toProfile, toTimes, AssignmentRow, type Org } from '../schedule';
 
 export const reportsRouter = Router();
 reportsRouter.use(requireAuth);
@@ -24,10 +24,10 @@ const DAY = 86_400_000;
  * Coverage window for a week: Monday 12am → NEXT Monday 8am (matches the week view).
  * Includes the full Sunday 8pm–Monday 8am shift so its gap is never clipped at midnight.
  */
-function scheduleWeek(monday: string) {
+function scheduleWeek(monday: string, tz: string) {
   return {
-    from: localWallToUtc(monday, 0, config.tz),
-    to: localWallToUtc(addDays(monday, 7, config.tz), 8 * 60, config.tz),
+    from: localWallToUtc(monday, 0, tz),
+    to: localWallToUtc(addDays(monday, 7, tz), 8 * 60, tz),
   };
 }
 
@@ -35,17 +35,22 @@ reportsRouter.get(
   '/weekly',
   requireSupervisor,
   ah(async (req, res) => {
-    const week = weekStartMonday(String(req.query.week ?? new Date().toISOString().slice(0, 10)), config.tz);
-    const { from, to } = scheduleWeek(week);
+    const org = req.user!;
+    const week = weekStartMonday(String(req.query.week ?? new Date().toISOString().slice(0, 10)), org.tz);
+    const { from, to } = scheduleWeek(week, org.tz);
     const [workers, rules, rows, coverage] = await Promise.all([
-      loadWorkers(),
-      getRules(),
-      loadAssignments(from, to),
-      coverageFor(from, to),
+      loadWorkers(org),
+      getRules(org),
+      loadAssignments(org, from, to),
+      coverageFor(org, from, to),
     ]);
-    const report = weeklyReport(workers.map(toProfile), rows.map(toTimes), from, rules, config.tz);
+    const report = weeklyReport(workers.map(toProfile), rows.map(toTimes), from, rules, org.tz);
     const openShifts = await prisma.shift.count({
-      where: { startUtc: { gte: from, lt: to }, assignments: { none: { status: 'ASSIGNED' } } },
+      where: {
+        organizationId: org.organizationId,
+        startUtc: { gte: from, lt: to },
+        assignments: { none: { status: 'ASSIGNED' } },
+      },
     });
     res.json({
       week,
@@ -76,10 +81,11 @@ async function exportRows(req: Parameters<Parameters<typeof reportsRouter.get>[1
     if (!req.user!.workerId) throw new HttpError(403, 'No worker profile');
     workerId = req.user!.workerId;
   }
-  const rows = (await loadAssignments(q.from, q.to, workerId ? { workerId } : {})).filter(
+  const org = req.user!;
+  const rows = (await loadAssignments(org, q.from, q.to, workerId ? { workerId } : {})).filter(
     (a) => a.shift.startUtc < q.to && a.shift.endUtc > q.from,
   );
-  return { rows, ...q };
+  return { rows, org, ...q };
 }
 
 const csvCell = (v: unknown) => {
@@ -89,19 +95,19 @@ const csvCell = (v: unknown) => {
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-const localFmt = (d: Date | number) => fmtRange(d, d, config.tz).split(' – ')[0];
+const localFmt = (d: Date | number, tz: string) => fmtRange(d, d, tz).split(' – ')[0];
 
-function rowView(a: AssignmentRow) {
+function rowView(a: AssignmentRow, org: Org) {
   const t = toTimes(a);
   const iv = effectiveInterval(t);
   return {
     worker: a.worker.name,
     shift: a.shift.name,
     day: a.shift.localDate,
-    officialStart: localFmt(a.shift.startUtc),
-    officialEnd: localFmt(a.shift.endUtc),
-    actualStart: a.actualStartUtc ? localFmt(a.actualStartUtc) : '',
-    actualEnd: a.actualEndUtc ? localFmt(a.actualEndUtc) : '',
+    officialStart: localFmt(a.shift.startUtc, org.tz),
+    officialEnd: localFmt(a.shift.endUtc, org.tz),
+    actualStart: a.actualStartUtc ? localFmt(a.actualStartUtc, org.tz) : '',
+    actualEnd: a.actualEndUtc ? localFmt(a.actualEndUtc, org.tz) : '',
     hours: (minutesBetween(iv.start, iv.end) / 60).toFixed(2),
     earlyStartHours: (earlyStartMinutes(t) / 60).toFixed(2),
     status: a.status,
@@ -111,10 +117,10 @@ function rowView(a: AssignmentRow) {
 reportsRouter.get(
   '/export/csv',
   ah(async (req, res) => {
-    const { rows } = await exportRows(req);
+    const { rows, org } = await exportRows(req);
     const header = ['Worker', 'Shift', 'Day', 'Official start', 'Official end', 'Actual start', 'Actual end', 'Hours', `Early start hours (${EARLY_START_LABEL})`, 'Status'];
     const lines = [header.map(csvCell).join(',')];
-    for (const a of rows) lines.push(Object.values(rowView(a)).map(csvCell).join(','));
+    for (const a of rows) lines.push(Object.values(rowView(a, org)).map(csvCell).join(','));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="schedule.csv"');
     res.send(lines.join('\r\n'));
@@ -127,14 +133,14 @@ const icsText = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').rep
 reportsRouter.get(
   '/export/ics',
   ah(async (req, res) => {
-    const { rows } = await exportRows(req);
+    const { rows, org } = await exportRows(req);
     const now = icsDate(new Date());
     const events = rows
       .filter((a) => a.status === 'ASSIGNED')
       .map((a) => {
         const iv = effectiveInterval(toTimes(a));
         const early = earlyStartMinutes(toTimes(a));
-        const desc = `Official: ${fmtRange(a.shift.startUtc, a.shift.endUtc, config.tz)}${early ? `\nIncludes ${early / 60}h ${EARLY_START_LABEL}` : ''}`;
+        const desc = `Official: ${fmtRange(a.shift.startUtc, a.shift.endUtc, org.tz)}${early ? `\nIncludes ${early / 60}h ${EARLY_START_LABEL}` : ''}`;
         return [
           'BEGIN:VEVENT',
           `UID:${a.id}@shift-scheduler`,
@@ -155,14 +161,14 @@ reportsRouter.get(
 reportsRouter.get(
   '/export/pdf',
   ah(async (req, res) => {
-    const { rows, from, to } = await exportRows(req);
-    const coverage = req.user!.role === 'SUPERVISOR' ? await coverageFor(from, to) : null;
+    const { rows, from, to, org } = await exportRows(req);
+    const coverage = req.user!.role === 'SUPERVISOR' ? await coverageFor(org, from, to) : null;
     const doc = new PDFDocument({ size: 'LETTER', layout: 'landscape', margin: 36 });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="schedule.pdf"');
     doc.pipe(res);
     doc.fontSize(16).text('Shift Schedule', { continued: false });
-    doc.fontSize(10).fillColor('#333').text(`${fmtRange(from, to, config.tz)} (America/Chicago)`);
+    doc.fontSize(10).fillColor('#333').text(`${org.organizationName} · ${fmtRange(from, to, org.tz)} (${org.tz})`);
     if (coverage) {
       doc.moveDown(0.3).fillColor(coverage.fullyCovered ? '#065f46' : '#b91c1c').fontSize(12)
         .text(`Coverage: ${coverage.coveragePct}%${coverage.fullyCovered ? '' : ` — ${coverage.gaps.length} GAP(S)`}`);
@@ -186,11 +192,11 @@ reportsRouter.get(
     };
     drawRow(cols.map((c) => c[0]), true);
     for (const a of rows) {
-      const v = rowView(a);
+      const v = rowView(a, org);
       drawRow([
         v.worker,
         v.shift,
-        fmtRange(a.shift.startUtc, a.shift.endUtc, config.tz),
+        fmtRange(a.shift.startUtc, a.shift.endUtc, org.tz),
         v.actualStart || v.actualEnd ? `${v.actualStart || '—'} → ${v.actualEnd || '—'}` : '',
         v.hours,
         v.earlyStartHours === '0.00' ? '' : v.earlyStartHours,

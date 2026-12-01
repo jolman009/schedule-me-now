@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import bcrypt from 'bcryptjs';
+import { IANAZone } from 'luxon';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
-import { temporaryPassword } from '../passwords';
 import { getRules, saveRules } from '../schedule';
+import { getAuthAdmin, supabaseConfig } from '../supabase';
+import { authAdminHttpError } from './workers';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireSupervisor);
@@ -12,7 +13,13 @@ adminRouter.get(
   '/audit',
   ah(async (req, res) => {
     const limit = Math.min(Number(req.query.limit ?? 200), 1000);
-    res.json(await prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: limit }));
+    res.json(
+      await prisma.auditLog.findMany({
+        where: { organizationId: req.user!.organizationId },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      }),
+    );
   }),
 );
 
@@ -20,10 +27,17 @@ adminRouter.get(
   '/notifications',
   ah(async (req, res) => {
     const limit = Math.min(Number(req.query.limit ?? 200), 1000);
-    res.json(await prisma.notification.findMany({ orderBy: { createdAt: 'desc' }, take: limit }));
+    res.json(
+      await prisma.notification.findMany({
+        where: { organizationId: req.user!.organizationId },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      }),
+    );
   }),
 );
 
+// ---------- validation rules ----------
 const rulesSchema = z.object({
   noDoubleBooking: z.boolean(),
   minRestHours: z.number().min(0).max(48),
@@ -37,97 +51,126 @@ const rulesSchema = z.object({
 
 adminRouter.get(
   '/settings',
-  ah(async (_req, res) => {
-    res.json(await getRules());
+  ah(async (req, res) => {
+    res.json(await getRules(req.user!));
   }),
 );
 
 adminRouter.put(
   '/settings',
   ah(async (req, res) => {
-    const before = await getRules();
+    const org = req.user!;
+    const before = await getRules(org);
     const rules = rulesSchema.parse({ ...before, ...req.body });
-    await saveRules(rules);
-    await audit(req.user, 'settings.update', 'Setting', 'rules', 'Updated validation rules', before, rules);
+    await saveRules(org, rules);
+    await audit(org, 'settings.update', 'Setting', 'rules', 'Updated validation rules', before, rules);
     res.json(rules);
   }),
 );
 
-// ---------- admin (supervisor) accounts ----------
-const adminView = (u: { id: string; name: string; email: string; mustChangePassword: boolean; createdAt: Date; passwordChangedAt: Date | null }, meId: string) => ({
+// ---------- business (name, time zone) ----------
+export const timezoneSchema = z
+  .string()
+  .refine((tz) => IANAZone.isValidZone(tz), 'Unknown time zone');
+
+adminRouter.get(
+  '/business',
+  ah(async (req, res) => {
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: req.user!.organizationId } });
+    res.json({ id: org.id, name: org.name, timezone: org.timezone });
+  }),
+);
+
+adminRouter.put(
+  '/business',
+  ah(async (req, res) => {
+    const user = req.user!;
+    const body = z.object({ name: z.string().trim().min(1).max(100).optional(), timezone: timezoneSchema.optional() }).parse(req.body);
+    const before = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
+    const org = await prisma.organization.update({ where: { id: user.organizationId }, data: body });
+    await audit(user, 'business.update', 'Organization', org.id, 'Updated business settings', { name: before.name, timezone: before.timezone }, body);
+    res.json({ id: org.id, name: org.name, timezone: org.timezone });
+  }),
+);
+
+// ---------- admin accounts ----------
+type AdminRow = { id: string; name: string; email: string; isOwner: boolean; authUserId: string | null; createdAt: Date };
+const adminView = (u: AdminRow, meId: string) => ({
   id: u.id,
   name: u.name,
   email: u.email,
-  mustChangePassword: u.mustChangePassword,
+  isOwner: u.isOwner,
+  /** false = an account from before the switch to email sign-in that hasn't been claimed yet */
+  hasSignIn: !!u.authUserId,
   createdAt: u.createdAt,
-  passwordChangedAt: u.passwordChangedAt,
   isYou: u.id === meId,
 });
 
-async function getAdmin(id: string) {
-  const u = await prisma.user.findUnique({ where: { id } });
-  if (!u || u.role !== 'SUPERVISOR') throw new HttpError(404, 'Admin account not found');
+async function getAdmin(organizationId: string, id: string) {
+  const u = await prisma.user.findFirst({ where: { id, organizationId, role: 'SUPERVISOR' } });
+  if (!u) throw new HttpError(404, 'Admin account not found');
   return u;
 }
 
 adminRouter.get(
   '/users',
   ah(async (req, res) => {
-    const admins = await prisma.user.findMany({ where: { role: 'SUPERVISOR' }, orderBy: { createdAt: 'asc' } });
+    const admins = await prisma.user.findMany({
+      where: { organizationId: req.user!.organizationId, role: 'SUPERVISOR' },
+      orderBy: { createdAt: 'asc' },
+    });
     res.json(admins.map((u) => adminView(u, req.user!.id)));
   }),
 );
 
-/** Create a new admin. Returns a one-time temporary password; they must change it at first sign-in. */
+/** Invite a new admin by email. Supabase sends the link; they choose their own password. */
 adminRouter.post(
   '/users',
   ah(async (req, res) => {
+    const org = req.user!;
     const body = z.object({ name: z.string().trim().min(1).max(100), email: z.string().trim().toLowerCase().email() }).parse(req.body);
     if (await prisma.user.findUnique({ where: { email: body.email } })) {
-      throw new HttpError(409, `${body.email} already has a login`);
+      throw new HttpError(409, `${body.email} already has a sign-in`);
     }
-    const password = temporaryPassword();
+    const invited = await getAuthAdmin()
+      .inviteUser(body.email, `${supabaseConfig.appUrl}/accept-invite`)
+      .catch(authAdminHttpError);
     const u = await prisma.user.create({
-      data: {
-        name: body.name,
-        email: body.email,
-        role: 'SUPERVISOR',
-        passwordHash: await bcrypt.hash(password, 10),
-        mustChangePassword: true,
-      },
+      data: { organizationId: org.organizationId, authUserId: invited.id, name: body.name, email: body.email, role: 'SUPERVISOR' },
     });
-    await audit(req.user, 'admin.create', 'User', u.id, `Created admin account ${u.email}`);
-    res.status(201).json({ admin: adminView(u, req.user!.id), email: u.email, temporaryPassword: password });
+    await audit(org, 'admin.invite', 'User', u.id, `Invited ${u.email} as an admin`);
+    res.status(201).json({ admin: adminView(u, org.id), email: u.email, invited: true });
   }),
 );
 
-/** Reset ANOTHER admin's password (use "Change password" for your own). */
+/** Email a password-reset link to ANOTHER admin (use "Forgot password" for your own). */
 adminRouter.post(
-  '/users/:id/temporary-password',
+  '/users/:id/send-password-reset',
   ah(async (req, res) => {
-    const target = await getAdmin(req.params.id);
-    if (target.id === req.user!.id) throw new HttpError(400, 'Use "Change password" to change your own password');
-    const password = temporaryPassword();
-    await prisma.user.update({
-      where: { id: target.id },
-      // passwordChangedAt also signs them out everywhere.
-      data: { passwordHash: await bcrypt.hash(password, 10), mustChangePassword: true, passwordChangedAt: new Date() },
-    });
-    await audit(req.user, 'admin.password_reset', 'User', target.id, `Reset password for admin ${target.email}`);
-    res.json({ email: target.email, temporaryPassword: password });
+    const org = req.user!;
+    const target = await getAdmin(org.organizationId, req.params.id);
+    if (target.id === org.id) throw new HttpError(400, 'Use "Change password" to change your own password');
+    await getAuthAdmin()
+      .sendPasswordReset(target.email, `${supabaseConfig.appUrl}/reset-password`)
+      .catch(authAdminHttpError);
+    await audit(org, 'admin.password_reset', 'User', target.id, `Sent a password-reset email to admin ${target.email}`);
+    res.json({ email: target.email, sent: true });
   }),
 );
 
-/** Remove another admin account (e.g. the demo supervisor). Signs them out immediately. */
+/** Remove another admin (e.g. the demo supervisor). Their sign-in stops working immediately. */
 adminRouter.delete(
   '/users/:id',
   ah(async (req, res) => {
-    const target = await getAdmin(req.params.id);
-    if (target.id === req.user!.id) throw new HttpError(400, "You can't remove your own account while signed in to it");
-    const count = await prisma.user.count({ where: { role: 'SUPERVISOR' } });
+    const org = req.user!;
+    const target = await getAdmin(org.organizationId, req.params.id);
+    if (target.id === org.id) throw new HttpError(400, "You can't remove your own account while signed in to it");
+    if (target.isOwner) throw new HttpError(400, "The business owner's account can't be removed");
+    const count = await prisma.user.count({ where: { organizationId: org.organizationId, role: 'SUPERVISOR' } });
     if (count <= 1) throw new HttpError(400, 'There must always be at least one admin');
+    if (target.authUserId) await getAuthAdmin().deleteUser(target.authUserId).catch(authAdminHttpError);
     await prisma.user.delete({ where: { id: target.id } });
-    await audit(req.user, 'admin.delete', 'User', target.id, `Removed admin account ${target.email}`, { email: target.email, name: target.name });
+    await audit(org, 'admin.delete', 'User', target.id, `Removed admin account ${target.email}`, { email: target.email, name: target.name });
     res.status(204).end();
   }),
 );
@@ -140,14 +183,16 @@ export const RESET_CONFIRMATION = 'DELETE ALL DATA';
 adminRouter.get(
   '/data-summary',
   ah(async (req, res) => {
-    const [workers, workerLogins, shifts, assignments, timeOff, notifications, demoAdmin] = await Promise.all([
-      prisma.worker.count(),
-      prisma.user.count({ where: { role: 'WORKER' } }),
-      prisma.shift.count(),
-      prisma.assignment.count(),
-      prisma.timeOff.count(),
-      prisma.notification.count(),
-      prisma.user.findUnique({ where: { email: DEMO_ADMIN_EMAIL } }),
+    const organizationId = req.user!.organizationId;
+    const [workers, workerLogins, shifts, assignments, timeOff, notifications, demoAdmin, exampleWorkers] = await Promise.all([
+      prisma.worker.count({ where: { organizationId } }),
+      prisma.user.count({ where: { organizationId, role: 'WORKER' } }),
+      prisma.shift.count({ where: { organizationId } }),
+      prisma.assignment.count({ where: { organizationId } }),
+      prisma.timeOff.count({ where: { worker: { organizationId } } }),
+      prisma.notification.count({ where: { organizationId } }),
+      prisma.user.findFirst({ where: { organizationId, email: DEMO_ADMIN_EMAIL } }),
+      prisma.worker.count({ where: { organizationId, email: { endsWith: '@example.com' } } }),
     ]);
     res.json({
       workers,
@@ -157,35 +202,50 @@ adminRouter.get(
       timeOff,
       notifications,
       demoAdminWillBeRemoved: !!demoAdmin && demoAdmin.id !== req.user!.id,
-      demoDataPresent: !!demoAdmin || (await prisma.worker.count({ where: { email: { endsWith: '@example.com' } } })) > 0,
+      demoDataPresent: !!demoAdmin || exampleWorkers > 0,
     });
   }),
 );
 
 /**
- * Start fresh: permanently remove every worker (and their logins), shift,
- * assignment, time-off entry and notification, plus the demo admin account.
+ * Start fresh: permanently remove this business's workers (and their sign-ins),
+ * shifts, assignments, time off and notifications, plus the demo admin account.
  * Keeps admin accounts, shift templates, rules and the audit log.
  */
 adminRouter.post(
   '/reset-data',
   ah(async (req, res) => {
+    const org = req.user!;
+    const organizationId = org.organizationId;
     const { confirm } = z.object({ confirm: z.string() }).parse(req.body ?? {});
-    if (confirm.trim() !== RESET_CONFIRMATION) {
-      throw new HttpError(400, `Type ${RESET_CONFIRMATION} to confirm`);
-    }
-    const meId = req.user!.id;
-    const [notifications, assignments, shifts, timeOff, availability, workerLogins, workers, demoAdmin] =
-      await prisma.$transaction([
-        prisma.notification.deleteMany(),
-        prisma.assignment.deleteMany(),
-        prisma.shift.deleteMany(),
-        prisma.timeOff.deleteMany(),
-        prisma.availability.deleteMany(),
-        prisma.user.deleteMany({ where: { role: 'WORKER' } }),
-        prisma.worker.deleteMany(),
-        prisma.user.deleteMany({ where: { email: DEMO_ADMIN_EMAIL, id: { not: meId } } }),
-      ]);
+    if (confirm.trim() !== RESET_CONFIRMATION) throw new HttpError(400, `Type ${RESET_CONFIRMATION} to confirm`);
+
+    // Supabase sign-ins of everyone being removed go first.
+    const leaving = await prisma.user.findMany({
+      where: {
+        organizationId,
+        OR: [{ role: 'WORKER' }, { email: DEMO_ADMIN_EMAIL, id: { not: org.id } }],
+        authUserId: { not: null },
+      },
+      select: { authUserId: true },
+    });
+    for (const u of leaving) await getAuthAdmin().deleteUser(u.authUserId!).catch(authAdminHttpError);
+
+    // If the demo admin owned the business, the admin starting fresh becomes the owner.
+    const demoOwner = await prisma.user.findFirst({
+      where: { organizationId, email: DEMO_ADMIN_EMAIL, id: { not: org.id }, isOwner: true },
+    });
+    const [notifications, assignments, shifts, timeOff, availability, workerLogins, workers, demoAdmin] = await prisma.$transaction([
+      prisma.notification.deleteMany({ where: { organizationId } }),
+      prisma.assignment.deleteMany({ where: { organizationId } }),
+      prisma.shift.deleteMany({ where: { organizationId } }),
+      prisma.timeOff.deleteMany({ where: { worker: { organizationId } } }),
+      prisma.availability.deleteMany({ where: { worker: { organizationId } } }),
+      prisma.user.deleteMany({ where: { organizationId, role: 'WORKER' } }),
+      prisma.worker.deleteMany({ where: { organizationId } }),
+      prisma.user.deleteMany({ where: { organizationId, email: DEMO_ADMIN_EMAIL, id: { not: org.id } } }),
+    ]);
+    if (demoOwner) await prisma.user.update({ where: { id: org.id }, data: { isOwner: true } });
     const removed = {
       workers: workers.count,
       workerLogins: workerLogins.count,
@@ -197,10 +257,10 @@ adminRouter.post(
       demoAdmin: demoAdmin.count,
     };
     await audit(
-      req.user,
+      org,
       'data.reset',
-      'Database',
-      '-',
+      'Organization',
+      organizationId,
       `Started fresh: removed ${removed.workers} workers, ${removed.shifts} shifts, ${removed.assignments} assignments` +
         (removed.demoAdmin ? ' and the demo admin account' : ''),
       removed,

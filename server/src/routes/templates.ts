@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { computeCrossesMidnight, parseHHMM, validateTemplateChain } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
-import { toTemplateDef } from '../schedule';
+import { toTemplateDef, type Org } from '../schedule';
 
 export const templatesRouter = Router();
 templatesRouter.use(requireAuth, requireSupervisor);
@@ -17,15 +17,25 @@ const templateSchema = z.object({
   active: z.boolean().default(true),
 });
 
-async function chainStatus() {
-  const all = await prisma.shiftTemplate.findMany({ orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }] });
+/** A template in this business, or 404. */
+async function getTemplate(org: Org, id: string) {
+  const t = await prisma.shiftTemplate.findFirst({ where: { id, organizationId: org.organizationId } });
+  if (!t) throw new HttpError(404, 'Template not found');
+  return t;
+}
+
+async function chainStatus(org: Org) {
+  const all = await prisma.shiftTemplate.findMany({
+    where: { organizationId: org.organizationId },
+    orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+  });
   return { templates: all, chain: validateTemplateChain(all.map(toTemplateDef)) };
 }
 
 templatesRouter.get(
   '/',
-  ah(async (_req, res) => {
-    res.json(await chainStatus());
+  ah(async (req, res) => {
+    res.json(await chainStatus(req.user!));
   }),
 );
 
@@ -38,33 +48,34 @@ const withFlag = <T extends { startTime: string; durationMinutes: number }>(t: T
 templatesRouter.post(
   '/',
   ah(async (req, res) => {
+    const org = req.user!;
     const data = withFlag(templateSchema.parse(req.body));
-    const t = await prisma.shiftTemplate.create({ data });
-    await audit(req.user, 'template.create', 'ShiftTemplate', t.id, `Created template ${t.name}`, undefined, t);
-    res.status(201).json(await chainStatus());
+    const t = await prisma.shiftTemplate.create({ data: { ...data, organizationId: org.organizationId } });
+    await audit(org, 'template.create', 'ShiftTemplate', t.id, `Created template ${t.name}`, undefined, t);
+    res.status(201).json(await chainStatus(org));
   }),
 );
 
 templatesRouter.put(
   '/:id',
   ah(async (req, res) => {
-    const before = await prisma.shiftTemplate.findUnique({ where: { id: req.params.id } });
-    if (!before) throw new HttpError(404, 'Template not found');
+    const org = req.user!;
+    const before = await getTemplate(org, req.params.id);
     const merged = { ...before, ...templateSchema.partial().parse(req.body) };
-    const { id: _id, updatedAt: _u, ...data } = withFlag(merged);
+    const { id: _id, updatedAt: _u, organizationId: _o, ...data } = withFlag(merged);
     const t = await prisma.shiftTemplate.update({ where: { id: before.id }, data });
-    await audit(req.user, 'template.update', 'ShiftTemplate', t.id, `Updated template ${t.name} (future weeks only)`, before, t);
-    res.json(await chainStatus());
+    await audit(org, 'template.update', 'ShiftTemplate', t.id, `Updated template ${t.name} (future weeks only)`, before, t);
+    res.json(await chainStatus(org));
   }),
 );
 
 templatesRouter.delete(
   '/:id',
   ah(async (req, res) => {
-    const before = await prisma.shiftTemplate.findUnique({ where: { id: req.params.id } });
-    if (!before) throw new HttpError(404, 'Template not found');
+    const org = req.user!;
+    const before = await getTemplate(org, req.params.id);
     await prisma.shiftTemplate.update({ where: { id: before.id }, data: { active: false } });
-    await audit(req.user, 'template.deactivate', 'ShiftTemplate', before.id, `Deactivated template ${before.name}`, before);
-    res.json(await chainStatus());
+    await audit(org, 'template.deactivate', 'ShiftTemplate', before.id, `Deactivated template ${before.name}`, before);
+    res.json(await chainStatus(org));
   }),
 );

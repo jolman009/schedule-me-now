@@ -1,19 +1,23 @@
 /**
- * Seed: 1 supervisor, 8 workers (each with a login), default shift templates,
- * and two weeks of schedules starting with the CURRENT week (so the app opens on real data).
+ * Seed (local development and tests only): a "Demo Business" with 1 admin, 8 workers
+ * (each with a sign-in), default shift templates, and two weeks of schedules starting
+ * with the CURRENT week (so the app opens on real data).
  *
  *  - Week 1 has ONE intentional gap: Wednesday 4pm–12am is left unassigned.
  *  - Week 1 has ONE early start: Ben's Tuesday 12am shift starts Monday 8pm.
  *  - Week 2 is fully staffed → shows 100% coverage.
  *
- * All logins use the password "password123".
+ * Sign-in is handled by Supabase Auth. Demo accounts get placeholder Supabase user ids
+ * ("demo-auth-<name>"), which the tests use to sign in with locally made tokens.
+ * They can't sign in to a real Supabase project.
  */
 import { PrismaClient } from '@prisma/client';
-import bcrypt from 'bcryptjs';
 import { DEFAULT_RULES, DEFAULT_SHIFT_TEMPLATES, SITE_TZ, addDays, generateWeek, localWallToUtc, weekStartMonday } from '@shift/core';
 
 const prisma = new PrismaClient();
 const tz = process.env.SITE_TZ ?? SITE_TZ;
+export const DEMO_ORG_ID = 'org_demo';
+export const demoAuthId = (key: string) => `demo-auth-${key}`;
 
 const WORKERS = [
   { key: 'alice', name: 'Alice Johnson', phone: '555-0101', color: '#bfdbfe', maxWeeklyHours: 40, availability: [1, 2, 3, 4, 5].map((d) => ({ dayOfWeek: d, startTime: '07:00', endTime: '17:00' })) },
@@ -63,31 +67,19 @@ function assertSafeTarget(): boolean {
 }
 
 async function main() {
-  const local = assertSafeTarget();
-  // Demo accounts all share "password123". On a remote (real) database every account
-  // must choose its own password at first sign-in; locally that would just get in the way.
-  const mustChangePassword = !local;
-  // Clear (order matters for FKs)
-  await prisma.$transaction([
-    prisma.notification.deleteMany(),
-    prisma.auditLog.deleteMany(),
-    prisma.assignment.deleteMany(),
-    prisma.shift.deleteMany(),
-    prisma.timeOff.deleteMany(),
-    prisma.availability.deleteMany(),
-    prisma.user.deleteMany(),
-    prisma.worker.deleteMany(),
-    prisma.shiftTemplate.deleteMany(),
-    prisma.setting.deleteMany(),
-  ]);
+  assertSafeTarget();
+  // Deleting the businesses removes everything that belongs to them (cascade).
+  await prisma.organization.deleteMany();
 
-  const passwordHash = await bcrypt.hash('password123', 10);
-  await prisma.setting.create({ data: { key: 'rules', value: JSON.stringify(DEFAULT_RULES) } });
+  const org = await prisma.organization.create({ data: { id: DEMO_ORG_ID, name: 'Demo Business', timezone: tz } });
+  const organizationId = org.id;
+  await prisma.setting.create({ data: { organizationId, key: 'rules', value: JSON.stringify(DEFAULT_RULES) } });
 
   for (const t of DEFAULT_SHIFT_TEMPLATES) {
     await prisma.shiftTemplate.create({
       data: {
         id: t.id,
+        organizationId,
         name: t.name!,
         dayOfWeek: t.dayOfWeek,
         startTime: t.startTime,
@@ -100,7 +92,14 @@ async function main() {
   }
 
   const supervisor = await prisma.user.create({
-    data: { email: 'supervisor@example.com', name: 'Sam Supervisor', role: 'SUPERVISOR', passwordHash, mustChangePassword },
+    data: {
+      organizationId,
+      authUserId: demoAuthId('supervisor'),
+      email: 'supervisor@example.com',
+      name: 'Sam Supervisor',
+      role: 'SUPERVISOR',
+      isOwner: true,
+    },
   });
 
   const workerIds: Record<string, string> = {};
@@ -108,6 +107,7 @@ async function main() {
     const email = `${w.key}@example.com`;
     const worker = await prisma.worker.create({
       data: {
+        organizationId,
         name: w.name,
         phone: w.phone,
         email,
@@ -117,7 +117,9 @@ async function main() {
       },
     });
     workerIds[w.key] = worker.id;
-    await prisma.user.create({ data: { email, name: w.name, role: 'WORKER', passwordHash, mustChangePassword, workerId: worker.id } });
+    await prisma.user.create({
+      data: { organizationId, authUserId: demoAuthId(w.key), email, name: w.name, role: 'WORKER', workerId: worker.id },
+    });
   }
 
   const week1 = weekStartMonday(new Date(), tz);
@@ -139,14 +141,15 @@ async function main() {
   const week0 = addDays(week1, -7, tz);
   const prevSun = generateWeek(templates, week0, tz).find((s) => s.templateId === 'sun-overnight')!;
   const prevShift = await prisma.shift.create({
-    data: { templateId: prevSun.templateId, name: prevSun.name, weekStart: week0, localDate: prevSun.localDate, startUtc: prevSun.startUtc, endUtc: prevSun.endUtc },
+    data: { organizationId, templateId: prevSun.templateId, name: prevSun.name, weekStart: week0, localDate: prevSun.localDate, startUtc: prevSun.startUtc, endUtc: prevSun.endUtc },
   });
-  await prisma.assignment.create({ data: { shiftId: prevShift.id, workerId: workerIds.grace } });
+  await prisma.assignment.create({ data: { organizationId, shiftId: prevShift.id, workerId: workerIds.grace } });
 
   for (const [weekIndex, monday] of [week1, week2].entries()) {
     for (const inst of generateWeek(templates, monday, tz)) {
       const shift = await prisma.shift.create({
         data: {
+          organizationId,
           templateId: inst.templateId,
           name: inst.name,
           weekStart: monday,
@@ -163,6 +166,7 @@ async function main() {
       const isEarly = weekIndex === 0 && inst.templateId === 'tue-night';
       await prisma.assignment.create({
         data: {
+          organizationId,
           shiftId: shift.id,
           workerId: workerIds[ROSTER[inst.templateId]],
           // Monday 8pm = 4 hours before the official Tuesday 12am start.
@@ -175,6 +179,7 @@ async function main() {
 
   await prisma.auditLog.create({
     data: {
+      organizationId,
       userId: supervisor.id,
       userEmail: 'system',
       action: 'seed',
@@ -184,7 +189,7 @@ async function main() {
     },
   });
   console.log(`Seeded weeks ${week1} (with 1 gap + 1 early start) and ${week2} (fully covered).`);
-  console.log('Login: supervisor@example.com / password123 (workers: alice@example.com … hank@example.com)');
+  console.log('Demo Business: supervisor@example.com (admin), alice@example.com … hank@example.com (workers)');
 }
 
 main()

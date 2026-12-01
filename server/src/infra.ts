@@ -1,20 +1,16 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import { ZodError } from 'zod';
+import { getAuthAdmin, verifyAccessToken, type AccessClaims } from './supabase';
 
 export const config = {
   port: Number(process.env.PORT ?? 4000),
-  jwtSecret: process.env.JWT_SECRET ?? 'dev-secret-change-me',
   corsOrigin: (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(',').map((s) => s.trim()),
-  tz: process.env.SITE_TZ ?? 'America/Chicago',
+  /** Time zone for new businesses until they pick their own. */
+  defaultTz: process.env.SITE_TZ ?? 'America/Chicago',
   notifyQuiet: process.env.NOTIFY_QUIET === 'true' || process.env.NODE_ENV === 'test',
 };
-
-if (process.env.NODE_ENV === 'production' && config.jwtSecret === 'dev-secret-change-me') {
-  throw new Error('JWT_SECRET must be set in production');
-}
 
 export const prisma = new PrismaClient();
 
@@ -49,14 +45,19 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
 
 // ---------- auth ----------
 export type Role = 'SUPERVISOR' | 'WORKER';
+
+/** The signed-in person, always tied to exactly one business. */
 export interface AuthUser {
   id: string;
   email: string;
   name: string;
   role: Role;
   workerId: string | null;
-  /** While true, the account can only change its password (first sign-in or after a reset). */
-  mustChangePassword: boolean;
+  isOwner: boolean;
+  organizationId: string;
+  organizationName: string;
+  /** The business's IANA time zone; all local dates and times use this. */
+  tz: string;
 }
 
 declare global {
@@ -64,68 +65,90 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
+      /** Verified Supabase identity (set even before the person belongs to a business). */
+      identity?: AccessClaims;
     }
   }
 }
 
+function bearer(req: Request): string | undefined {
+  const header = req.headers.authorization ?? '';
+  // Downloads (CSV/ICS/PDF) are plain links, so they pass the token as ?token=.
+  return header.startsWith('Bearer ') ? header.slice(7) : (req.query.token as string | undefined);
+}
+
+/** Verify the Supabase access token only. Used by onboarding, before a business exists. */
+export const requireIdentity: RequestHandler = (req, _res, next) => {
+  const token = bearer(req);
+  if (!token) return next(new HttpError(401, 'Not signed in'));
+  verifyAccessToken(token)
+    .then((claims) => {
+      if (claims.isAnonymous) return next(new HttpError(401, 'Please sign in with an email account'));
+      req.identity = claims;
+      next();
+    })
+    .catch(() => next(new HttpError(401, 'Session expired, please sign in again')));
+};
+
 /**
- * Sign-in token. `pwv` records when the password was last changed: changing or
- * resetting a password makes every older token stop working.
+ * Find the app account for a verified Supabase user. An account created before the
+ * switch to Supabase (no authUserId yet) is linked the first time its owner signs in
+ * with the same email, but only once Supabase confirms they verified that email.
  */
-export function signToken(user: AuthUser, passwordChangedAt: Date | null): string {
-  return jwt.sign({ ...user, pwv: passwordChangedAt ? passwordChangedAt.getTime() : null }, config.jwtSecret, {
-    expiresIn: '12h',
-  });
+export async function findAppUser(claims: AccessClaims) {
+  const include = { organization: { select: { name: true, timezone: true } } } as const;
+  const linked = await prisma.user.findUnique({ where: { authUserId: claims.sub }, include });
+  if (linked) return linked;
+  if (!claims.email) return null;
+  const legacy = await prisma.user.findFirst({ where: { email: claims.email, authUserId: null }, include });
+  if (!legacy) return null;
+  const info = await getAuthAdmin().getUser(claims.sub).catch(() => null);
+  if (!info?.emailConfirmed || info.email !== claims.email) return null;
+  return prisma.user.update({ where: { id: legacy.id }, data: { authUserId: claims.sub }, include });
 }
 
 /**
- * Verify the token, then re-check the account in the database on every request,
- * so removing an account, changing its role, or resetting its password takes
- * effect immediately instead of when the token expires.
+ * Every API call: verify the Supabase token, then look the person up in the database
+ * on every request, so removing them or changing their role takes effect at once.
  */
-export const requireAuth: RequestHandler = (req, _res, next) => {
-  const header = req.headers.authorization ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : (req.query.token as string | undefined);
-  if (!token) return next(new HttpError(401, 'Not signed in'));
-  let payload: AuthUser & { pwv?: number | null };
-  try {
-    payload = jwt.verify(token, config.jwtSecret) as typeof payload;
-  } catch {
-    return next(new HttpError(401, 'Session expired, please sign in again'));
-  }
-  prisma.user
-    .findUnique({ where: { id: payload.id } })
-    .then((u) => {
-      if (!u) return next(new HttpError(401, 'This account no longer exists'));
-      const current = u.passwordChangedAt ? u.passwordChangedAt.getTime() : null;
-      if (current !== (payload.pwv ?? null)) {
-        return next(new HttpError(401, 'Your password was changed. Please sign in again.'));
-      }
-      req.user = {
-        id: u.id,
-        email: u.email,
-        name: u.name,
-        role: u.role as Role,
-        workerId: u.workerId,
-        mustChangePassword: u.mustChangePassword,
-      };
-      // Until the password is changed, only /api/auth/* (me, change-password) works.
-      if (u.mustChangePassword && !req.originalUrl.startsWith('/api/auth/')) {
-        return next(new HttpError(403, 'Please choose a new password first', { code: 'PASSWORD_CHANGE_REQUIRED' }));
-      }
-      next();
-    })
-    .catch(next);
+export const requireAuth: RequestHandler = (req, res, next) => {
+  requireIdentity(req, res, (err?: unknown) => {
+    if (err) return next(err);
+    findAppUser(req.identity!)
+      .then((u) => {
+        if (!u) {
+          return next(
+            new HttpError(403, 'This account isn’t part of a business yet', { code: 'NO_ORGANIZATION' }),
+          );
+        }
+        req.user = {
+          id: u.id,
+          email: u.email,
+          name: u.name,
+          role: u.role as Role,
+          workerId: u.workerId,
+          isOwner: u.isOwner,
+          organizationId: u.organizationId,
+          organizationName: u.organization.name,
+          tz: u.organization.timezone,
+        };
+        next();
+      })
+      .catch(next);
+  });
 };
 
 export const requireSupervisor: RequestHandler = (req, _res, next) => {
-  if (req.user?.role !== 'SUPERVISOR') return next(new HttpError(403, 'Supervisor access required'));
+  if (req.user?.role !== 'SUPERVISOR') return next(new HttpError(403, 'Admin access required'));
   next();
 };
 
+/** The signed-in person's business id (every query filters by this). */
+export const orgOf = (req: Request) => req.user!.organizationId;
+
 // ---------- audit ----------
 export async function audit(
-  user: AuthUser | undefined,
+  user: Pick<AuthUser, 'id' | 'email' | 'organizationId'>,
   action: string,
   entityType: string,
   entityId: string,
@@ -135,8 +158,9 @@ export async function audit(
 ) {
   await prisma.auditLog.create({
     data: {
-      userId: user?.id ?? null,
-      userEmail: user?.email ?? 'system',
+      organizationId: user.organizationId,
+      userId: user.id,
+      userEmail: user.email,
       action,
       entityType,
       entityId,

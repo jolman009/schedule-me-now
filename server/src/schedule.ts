@@ -1,6 +1,7 @@
 import {
   AssignmentTimes,
   DEFAULT_RULES,
+  DEFAULT_SHIFT_TEMPLATES,
   Gap,
   RulesConfig,
   ShiftTemplateDef,
@@ -14,23 +15,34 @@ import {
   validateTemplateChain,
 } from '@shift/core';
 import type { Assignment, Shift, Worker, Availability, TimeOff, ShiftTemplate } from '@prisma/client';
-import { HttpError, config, prisma } from './infra';
+import { HttpError, prisma } from './infra';
 
 const DAY = 86_400_000;
+
+/**
+ * The business a request is acting for. Every query in the app filters by
+ * organizationId, and every local date/time uses the business's time zone.
+ */
+export interface Org {
+  organizationId: string;
+  tz: string;
+}
 
 export type AssignmentRow = Assignment & { shift: Shift; worker: Worker };
 export type WorkerRow = Worker & { availability: Availability[]; timeOff: TimeOff[] };
 
 // ---------- settings ----------
-export async function getRules(): Promise<RulesConfig> {
-  const row = await prisma.setting.findUnique({ where: { key: 'rules' } });
+export async function getRules(org: Org): Promise<RulesConfig> {
+  const row = await prisma.setting.findUnique({
+    where: { organizationId_key: { organizationId: org.organizationId, key: 'rules' } },
+  });
   return { ...DEFAULT_RULES, ...(row ? JSON.parse(row.value) : {}) };
 }
 
-export async function saveRules(rules: RulesConfig) {
+export async function saveRules(org: Org, rules: RulesConfig) {
   await prisma.setting.upsert({
-    where: { key: 'rules' },
-    create: { key: 'rules', value: JSON.stringify(rules) },
+    where: { organizationId_key: { organizationId: org.organizationId, key: 'rules' } },
+    create: { organizationId: org.organizationId, key: 'rules', value: JSON.stringify(rules) },
     update: { value: JSON.stringify(rules) },
   });
 }
@@ -75,12 +87,13 @@ export function toTemplateDef(t: ShiftTemplate): ShiftTemplateDef {
   };
 }
 
-// ---------- loading ----------
+// ---------- loading (always within one business) ----------
 /** Assignments that could touch [from, to): padded by a day for early starts / overnight shifts. */
-export async function loadAssignments(from: Date, to: Date, where: { workerId?: string } = {}) {
+export async function loadAssignments(org: Org, from: Date, to: Date, where: { workerId?: string } = {}) {
   return prisma.assignment.findMany({
     where: {
       ...where,
+      organizationId: org.organizationId,
       shift: { startUtc: { lt: new Date(to.getTime() + DAY) }, endUtc: { gt: new Date(from.getTime() - DAY) } },
     },
     include: { shift: true, worker: true },
@@ -88,27 +101,38 @@ export async function loadAssignments(from: Date, to: Date, where: { workerId?: 
   });
 }
 
-export async function loadWorkers() {
+export async function loadWorkers(org: Org) {
   return prisma.worker.findMany({
+    where: { organizationId: org.organizationId },
     include: {
       availability: true,
       timeOff: true,
-      // Only whether a login exists — never the password hash.
-      user: { select: { email: true, mustChangePassword: true } },
+      // Only whether a sign-in exists and if it's been accepted, never anything sensitive.
+      user: { select: { email: true, authUserId: true } },
     },
     orderBy: { name: 'asc' },
   });
 }
 
+/** A worker in this business, or 404 (also for ids that belong to another business). */
+export async function getWorker(org: Org, id: string) {
+  const w = await prisma.worker.findFirst({
+    where: { id, organizationId: org.organizationId },
+    include: { availability: true, timeOff: true, user: true },
+  });
+  if (!w) throw new HttpError(404, 'Worker not found');
+  return w;
+}
+
 /** Coverage + early-start analysis for a window. */
-export async function coverageFor(from: Date, to: Date) {
-  const rows = await loadAssignments(from, to);
+export async function coverageFor(org: Org, from: Date, to: Date) {
+  const rows = await loadAssignments(org, from, to);
   const times = rows.map(toTimes);
   const coverage = computeCoverage(toCoverageIntervals(times), from, to);
   const earlyStarts = analyzeEarlyStarts(times).filter((e) => e.end > from.getTime() && e.start < to.getTime());
   return {
     ...coverage,
-    gaps: coverage.gaps.map((g) => ({ ...g, label: `GAP ${fmtRange(g.start, g.end, config.tz)}` })),
+    gaps: coverage.gaps.map((g) => ({ ...g, label: `GAP ${fmtRange(g.start, g.end, org.tz)}` })),
     earlyStarts,
   };
 }
@@ -119,21 +143,24 @@ export async function coverageFor(from: Date, to: Date) {
  * If it would create a new gap: with gapPolicy "block" → 409 always; with "warn"
  * → 409 unless the client re-sends with force=true (after showing the user the gap).
  */
-export async function guardGaps(opts: {
-  windowStart: number;
-  windowEnd: number;
-  /** Mutates the current assignment list into the proposed state. */
-  apply: (current: AssignmentTimes[]) => AssignmentTimes[];
-  force?: boolean;
-}): Promise<Gap[]> {
+export async function guardGaps(
+  org: Org,
+  opts: {
+    windowStart: number;
+    windowEnd: number;
+    /** Mutates the current assignment list into the proposed state. */
+    apply: (current: AssignmentTimes[]) => AssignmentTimes[];
+    force?: boolean;
+  },
+): Promise<Gap[]> {
   const from = new Date(opts.windowStart);
   const to = new Date(opts.windowEnd);
-  const before = (await loadAssignments(from, to)).map(toTimes);
+  const before = (await loadAssignments(org, from, to)).map(toTimes);
   const after = opts.apply(before.map((a) => ({ ...a })));
   const gaps = newGapsIntroduced(toCoverageIntervals(before), toCoverageIntervals(after), from, to);
   if (!gaps.length) return [];
-  const rules = await getRules();
-  const described = gaps.map((g) => ({ ...g, label: `GAP ${fmtRange(g.start, g.end, config.tz)}` }));
+  const rules = await getRules(org);
+  const described = gaps.map((g) => ({ ...g, label: `GAP ${fmtRange(g.start, g.end, org.tz)}` }));
   if (rules.gapPolicy === 'block') {
     throw new HttpError(409, 'This change would leave the site unattended and gap blocking is on.', {
       code: 'GAP_BLOCKED',
@@ -151,25 +178,75 @@ export async function guardGaps(opts: {
 }
 
 // ---------- week generation ----------
-export async function generateWeekShifts(monday: string) {
-  const templates = await prisma.shiftTemplate.findMany({ where: { active: true } });
+export async function generateWeekShifts(org: Org, monday: string) {
+  const templates = await prisma.shiftTemplate.findMany({ where: { organizationId: org.organizationId, active: true } });
   const defs = templates.map(toTemplateDef);
   const chain = validateTemplateChain(defs);
-  const instances = generateWeek(defs, monday, config.tz);
-  const existing = await prisma.shift.findMany({ where: { weekStart: monday } });
+  const instances = generateWeek(defs, monday, org.tz);
+  const existing = await prisma.shift.findMany({ where: { organizationId: org.organizationId, weekStart: monday } });
   const have = new Set(existing.map((s) => s.templateId));
   const toCreate = instances.filter((i) => !have.has(i.templateId));
-  for (const i of toCreate) {
-    await prisma.shift.create({
+  await prisma.shift.createMany({
+    data: toCreate.map((i) => ({
+      organizationId: org.organizationId,
+      templateId: i.templateId,
+      name: i.name,
+      weekStart: monday,
+      localDate: i.localDate,
+      startUtc: i.startUtc,
+      endUtc: i.endUtc,
+    })),
+  });
+  return { created: toCreate.length, skipped: instances.length - toCreate.length, chain };
+}
+
+// ---------- new business ----------
+/**
+ * Create a business with its owner account, the standard shift templates and default
+ * rules. Template ids are generated per business (the built-in ids like "mon-day"
+ * belong to the original business), so businesses never share a template row.
+ */
+export async function createBusiness(params: {
+  name: string;
+  timezone: string;
+  owner: { authUserId: string; email: string; name: string };
+}) {
+  return prisma.$transaction(async (tx) => {
+    const org = await tx.organization.create({ data: { name: params.name, timezone: params.timezone } });
+    const owner = await tx.user.create({
       data: {
-        templateId: i.templateId,
-        name: i.name,
-        weekStart: monday,
-        localDate: i.localDate,
-        startUtc: i.startUtc,
-        endUtc: i.endUtc,
+        organizationId: org.id,
+        authUserId: params.owner.authUserId,
+        email: params.owner.email,
+        name: params.owner.name,
+        role: 'SUPERVISOR',
+        isOwner: true,
       },
     });
-  }
-  return { created: toCreate.length, skipped: instances.length - toCreate.length, chain };
+    await tx.shiftTemplate.createMany({
+      data: DEFAULT_SHIFT_TEMPLATES.map((t) => ({
+        organizationId: org.id,
+        name: t.name ?? `${t.startTime} shift`,
+        dayOfWeek: t.dayOfWeek,
+        startTime: t.startTime,
+        durationMinutes: t.durationMinutes,
+        crossesMidnight: t.crossesMidnight,
+        earlyStartAllowed: t.earlyStartAllowed ?? false,
+        maxEarlyStartMinutes: t.maxEarlyStartMinutes ?? 240,
+      })),
+    });
+    await tx.setting.create({ data: { organizationId: org.id, key: 'rules', value: JSON.stringify(DEFAULT_RULES) } });
+    await tx.auditLog.create({
+      data: {
+        organizationId: org.id,
+        userId: owner.id,
+        userEmail: owner.email,
+        action: 'business.create',
+        entityType: 'Organization',
+        entityId: org.id,
+        summary: `Created business "${org.name}"`,
+      },
+    });
+    return { org, owner };
+  });
 }

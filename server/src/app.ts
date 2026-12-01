@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, errorHandler } from './infra';
-import { authRouter, meRouter } from './routes/auth';
+import { authRouter, meRouter, publicConfigRouter } from './routes/auth';
 import { workersRouter } from './routes/workers';
 import { templatesRouter } from './routes/templates';
 import { scheduleRouter } from './routes/schedule';
@@ -16,7 +16,8 @@ export function createApp() {
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true, tz: config.tz }));
+  app.get('/api/health', (_req, res) => res.json({ ok: true, tz: config.defaultTz }));
+  app.use('/api/public-config', publicConfigRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/me', meRouter);
   app.use('/api/workers', workersRouter);

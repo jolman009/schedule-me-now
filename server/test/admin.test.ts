@@ -1,97 +1,89 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app';
+import { demoToken, fakeAdmin, tokenFor } from './auth-helpers';
 
 const app = createApp();
 const as = (token: string) => ({ Authorization: `Bearer ${token}` });
-const login = (email: string, password: string) => request(app).post('/api/auth/login').send({ email, password });
-const changePassword = (token: string, currentPassword: string, newPassword: string) =>
-  request(app).post('/api/auth/change-password').set(as(token)).send({ currentPassword, newPassword });
-
-let demo = ''; // the seeded demo supervisor
-let mainAdmin = ''; // a real admin created in these tests
-let mainAdminId = '';
+let demo = ''; // the seeded demo admin (owner of Demo Business)
 
 beforeAll(async () => {
-  demo = (await login('supervisor@example.com', 'password123')).body.token;
+  demo = await demoToken('supervisor');
 });
 
+/** Invite an admin, then sign in as them with the Supabase id the invite created. */
+async function inviteAdmin(name: string, email: string) {
+  const res = await request(app).post('/api/admin/users').set(as(demo)).send({ name, email });
+  expect(res.status).toBe(201);
+  const invite = fakeAdmin.invites.find((i) => i.email === email.toLowerCase())!;
+  return { res, token: await tokenFor(invite.id, email.toLowerCase()), authId: invite.id };
+}
+
 describe('admin accounts', () => {
-  it('a supervisor creates a new admin with a one-time temporary password', async () => {
-    const res = await request(app).post('/api/admin/users').set(as(demo)).send({ name: 'Riley Owner', email: 'Riley.Owner@Example.com' });
-    expect(res.status).toBe(201);
-    expect(res.body.email).toBe('riley.owner@example.com'); // stored lower-case
-    expect(res.body.admin.mustChangePassword).toBe(true);
-    mainAdminId = res.body.admin.id;
-
-    // First sign-in forces a password change, then full supervisor access.
-    const first = await login('riley.owner@example.com', res.body.temporaryPassword);
-    expect(first.body.user).toMatchObject({ role: 'SUPERVISOR', mustChangePassword: true });
-    const changed = await changePassword(first.body.token, res.body.temporaryPassword, 'riley picks strong words');
-    expect(changed.status).toBe(200);
-    mainAdmin = changed.body.token;
-    expect((await request(app).get('/api/workers').set(as(mainAdmin))).status).toBe(200);
+  it('inviting an admin sends a Supabase invitation that leads back to the app', async () => {
+    const { res, token } = await inviteAdmin('Riley Owner', 'Riley.Owner@Example.com');
+    expect(res.body).toMatchObject({ email: 'riley.owner@example.com', invited: true });
+    expect(res.body.admin).toMatchObject({ isOwner: false, hasSignIn: true });
+    expect(fakeAdmin.invites.at(-1)!.redirectTo).toMatch(/\/accept-invite$/);
+    // Once they accept and sign in, they're a full admin of the same business.
+    const me = (await request(app).get('/api/auth/me').set(as(token))).body.user;
+    expect(me).toMatchObject({ role: 'SUPERVISOR', organizationName: 'Demo Business' });
+    expect((await request(app).get('/api/workers').set(as(token))).status).toBe(200);
   });
 
-  it('lists admins without password hashes, marking which one is you', async () => {
-    const res = await request(app).get('/api/admin/users').set(as(mainAdmin));
-    const emails = res.body.map((u: { email: string }) => u.email);
-    expect(emails).toEqual(expect.arrayContaining(['supervisor@example.com', 'riley.owner@example.com']));
-    expect(res.body.find((u: { isYou: boolean }) => u.isYou).email).toBe('riley.owner@example.com');
-    expect(JSON.stringify(res.body)).not.toContain('passwordHash');
+  it('lists admins without sign-in ids, marking you and the owner', async () => {
+    const res = await request(app).get('/api/admin/users').set(as(demo));
+    const me = res.body.find((u: { isYou: boolean }) => u.isYou);
+    expect(me).toMatchObject({ email: 'supervisor@example.com', isOwner: true });
+    expect(JSON.stringify(res.body)).not.toMatch(/authUserId|passwordHash|demo-auth/);
   });
 
-  it('refuses duplicate emails, self-reset, self-removal, and non-supervisors', async () => {
-    expect((await request(app).post('/api/admin/users').set(as(mainAdmin)).send({ name: 'Dup', email: 'ben@example.com' })).status).toBe(409);
-    expect((await request(app).post(`/api/admin/users/${mainAdminId}/temporary-password`).set(as(mainAdmin))).status).toBe(400);
-    expect((await request(app).delete(`/api/admin/users/${mainAdminId}`).set(as(mainAdmin))).status).toBe(400);
-    const worker = (await login('ben@example.com', 'password123')).body.token;
-    expect((await request(app).get('/api/admin/users').set(as(worker))).status).toBe(403);
-    expect((await request(app).post('/api/admin/users').set(as(worker)).send({ name: 'X', email: 'x@example.com' })).status).toBe(403);
+  it('refuses duplicate emails, self-reset, removing yourself or the owner, and non-admins', async () => {
+    const { token: riley } = await inviteAdmin('Second Admin', 'second.admin@example.com');
+    expect((await request(app).post('/api/admin/users').set(as(demo)).send({ name: 'Dup', email: 'ben@example.com' })).status).toBe(409);
+    const admins = (await request(app).get('/api/admin/users').set(as(demo))).body;
+    const owner = admins.find((u: { isOwner: boolean }) => u.isOwner);
+    expect((await request(app).post(`/api/admin/users/${owner.id}/send-password-reset`).set(as(demo))).status).toBe(400);
+    expect((await request(app).delete(`/api/admin/users/${owner.id}`).set(as(demo))).status).toBe(400);
+    const ownerRemoval = await request(app).delete(`/api/admin/users/${owner.id}`).set(as(riley));
+    expect(ownerRemoval.status).toBe(400);
+    expect(ownerRemoval.body.error).toMatch(/owner/);
+    const ben = await demoToken('ben');
+    expect((await request(app).get('/api/admin/users').set(as(ben))).status).toBe(403);
+    expect((await request(app).post('/api/admin/users').set(as(ben)).send({ name: 'X', email: 'x@example.com' })).status).toBe(403);
   });
 
-  it('resetting an admin password signs them out everywhere immediately', async () => {
-    const c = await request(app).post('/api/admin/users').set(as(mainAdmin)).send({ name: 'Casey Temp', email: 'casey@example.com' });
-    const first = await login('casey@example.com', c.body.temporaryPassword);
-    const casey = (await changePassword(first.body.token, c.body.temporaryPassword, 'orange boats at noon')).body.token;
-    expect((await request(app).get('/api/workers').set(as(casey))).status).toBe(200);
-
-    const reset = await request(app).post(`/api/admin/users/${c.body.admin.id}/temporary-password`).set(as(mainAdmin));
-    expect(reset.status).toBe(200);
-    const after = await request(app).get('/api/workers').set(as(casey));
-    expect(after.status).toBe(401);
-    expect(after.body.error).toMatch(/password was changed/);
-    expect((await login('casey@example.com', 'orange boats at noon')).status).toBe(401);
-    expect((await login('casey@example.com', reset.body.temporaryPassword)).body.user.mustChangePassword).toBe(true);
+  it('sends a password-reset email to another admin', async () => {
+    await inviteAdmin('Casey Temp', 'casey@example.com');
+    const casey = (await request(app).get('/api/admin/users').set(as(demo))).body.find((u: { email: string }) => u.email === 'casey@example.com');
+    const res = await request(app).post(`/api/admin/users/${casey.id}/send-password-reset`).set(as(demo));
+    expect(res.body).toEqual({ email: 'casey@example.com', sent: true });
+    expect(fakeAdmin.resets.at(-1)).toMatchObject({ email: 'casey@example.com' });
+    expect(fakeAdmin.resets.at(-1)!.redirectTo).toMatch(/\/reset-password$/);
   });
 
-  it('changing your own password signs out your other sessions but keeps this one', async () => {
-    const c = await request(app).post('/api/admin/users').set(as(mainAdmin)).send({ name: 'Drew Two', email: 'drew@example.com' });
-    const t1 = (await login('drew@example.com', c.body.temporaryPassword)).body.token;
-    const drewA = (await changePassword(t1, c.body.temporaryPassword, 'purple hills far away')).body.token;
-    const drewB = (await login('drew@example.com', 'purple hills far away')).body.token; // second device
-    const drewA2 = (await changePassword(drewA, 'purple hills far away', 'seven quiet lanterns')).body.token;
-    expect((await request(app).get('/api/workers').set(as(drewA2))).status).toBe(200);
-    expect((await request(app).get('/api/workers').set(as(drewB))).status).toBe(401);
-  });
-
-  it('removing an admin (like the demo account) signs them out immediately', async () => {
-    const victim = await request(app).post('/api/admin/users').set(as(mainAdmin)).send({ name: 'Old Demo', email: 'old.demo@example.com' });
-    const t = (await login('old.demo@example.com', victim.body.temporaryPassword)).body.token;
-    const oldDemo = (await changePassword(t, victim.body.temporaryPassword, 'old demo long phrase')).body.token;
-
-    const del = await request(app).delete(`/api/admin/users/${victim.body.admin.id}`).set(as(mainAdmin));
-    expect(del.status).toBe(204);
+  it('removing an admin deletes their Supabase sign-in and locks them out at once', async () => {
+    const { token: oldDemo, authId } = await inviteAdmin('Old Demo', 'old.demo@example.com');
+    expect((await request(app).get('/api/workers').set(as(oldDemo))).status).toBe(200);
+    const target = (await request(app).get('/api/admin/users').set(as(demo))).body.find((u: { email: string }) => u.email === 'old.demo@example.com');
+    expect((await request(app).delete(`/api/admin/users/${target.id}`).set(as(demo))).status).toBe(204);
+    expect(fakeAdmin.deleted).toContain(authId);
+    // Their still-valid token no longer reaches the business.
     const after = await request(app).get('/api/workers').set(as(oldDemo));
-    expect(after.status).toBe(401);
-    expect(after.body.error).toMatch(/no longer exists/);
-    expect((await login('old.demo@example.com', 'old demo long phrase')).status).toBe(401);
-
-    const audit = (await request(app).get('/api/admin/audit').set(as(mainAdmin))).body;
-    expect(audit[0]).toMatchObject({ action: 'admin.delete', userEmail: 'riley.owner@example.com' });
+    expect(after.status).toBe(403);
+    expect(after.body.code).toBe('NO_ORGANIZATION');
+    const audit = (await request(app).get('/api/admin/audit').set(as(demo))).body;
+    expect(audit[0]).toMatchObject({ action: 'admin.delete', userEmail: 'supervisor@example.com' });
   });
+});
 
-  it('the seeded demo supervisor still works (other tests rely on it)', async () => {
-    expect((await request(app).get('/api/workers').set(as(demo))).status).toBe(200);
+describe('business settings', () => {
+  it('renames the business and changes its time zone (validated)', async () => {
+    expect((await request(app).put('/api/admin/business').set(as(demo)).send({ timezone: 'Mars/Olympus' })).status).toBe(400);
+    const res = await request(app).put('/api/admin/business').set(as(demo)).send({ name: 'Demo Diner', timezone: 'America/Denver' });
+    expect(res.body).toMatchObject({ name: 'Demo Diner', timezone: 'America/Denver' });
+    expect((await request(app).get('/api/auth/me').set(as(demo))).body.user).toMatchObject({ organizationName: 'Demo Diner', tz: 'America/Denver' });
+    // Put it back for the other test files.
+    await request(app).put('/api/admin/business').set(as(demo)).send({ name: 'Demo Business', timezone: 'America/Chicago' });
   });
 });
