@@ -139,6 +139,13 @@ th { background: var(--surface-2); }
 .timeline .seg.c1 { background: #16a34a; }
 .timeline .seg.c2 { background: repeating-linear-gradient(45deg, #15803d 0 6px, #6d28d9 6px 12px); }
 .timeline .seg.c0 { background: repeating-linear-gradient(45deg, #b91c1c 0 6px, #fff 6px 9px); }
+.timeline .seg.closed, .legend i.closed-swatch { background: var(--border); }
+.day-checks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.day-checks label { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.85rem; }
+.day-checks input { min-height: 0; }
+.hours-grid { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 12px; align-items: center; max-width: 420px; }
+.hours-grid input[type='checkbox'] { min-height: 0; }
+.position-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; border: 1px solid var(--border); vertical-align: 0; }
 .timeline-labels { position: relative; height: 18px; font-size: 0.75rem; color: var(--muted); }
 .timeline-labels > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.85rem; margin-top: 4px; }

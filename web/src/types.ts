@@ -1,4 +1,4 @@
-import type { CoverageResult, EarlyStartInfo, RankedCandidate, RulesConfig, ChainProblem } from '@shift/core';
+import type { CoverageResult, CoverageHours, EarlyStartInfo, RankedCandidate, RulesConfig, ChainProblem } from '@shift/core';
 import type { GapWithLabel } from './api';
 
 export interface User {
@@ -36,6 +36,27 @@ export interface Template {
   earlyStartAllowed: boolean;
   maxEarlyStartMinutes: number;
   active: boolean;
+  positionId: string | null;
+  headcount: number;
+  breakMinutes: number;
+}
+
+export interface Position {
+  id: string;
+  name: string;
+  color: string;
+  active: boolean;
+}
+
+export interface UnderstaffedShift {
+  shiftId: string;
+  name: string;
+  position: string | null;
+  start: number;
+  end: number;
+  headcount: number;
+  assigned: number;
+  label: string;
 }
 
 export interface Assignment {
@@ -60,9 +81,17 @@ export interface Shift {
   startUtc: string;
   endUtc: string;
   notes: string;
+  positionId: string | null;
+  headcount: number;
+  breakMinutes: number;
   assignments: Assignment[];
 }
 
-export type Coverage = Omit<CoverageResult, 'gaps'> & { gaps: GapWithLabel[]; earlyStarts: EarlyStartInfo[] };
+export type Coverage = Omit<CoverageResult, 'gaps'> & {
+  gaps: GapWithLabel[];
+  earlyStarts: EarlyStartInfo[];
+  coverageMode: CoverageHours['mode'];
+  understaffed: UnderstaffedShift[];
+};
 
-export type { RankedCandidate, RulesConfig, ChainProblem, EarlyStartInfo };
+export type { RankedCandidate, RulesConfig, ChainProblem, EarlyStartInfo, CoverageHours };

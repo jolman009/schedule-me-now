@@ -21,7 +21,20 @@ export function GapAlerts({ coverage }: { coverage: Coverage }) {
   );
 }
 
-/** 24/7 horizontal timeline: green = covered, purple stripes = handoff overlap, red = gap. */
+/** Shifts with fewer people than they need. Separate from GAPs: someone may still be on site. */
+export function UnderstaffedAlerts({ coverage }: { coverage: Coverage }) {
+  if (!coverage.understaffed?.length) return null;
+  return (
+    <div className="issue warning" role="status">
+      <strong>Understaffed:</strong> {coverage.understaffed.length === 1 ? '1 shift needs' : `${coverage.understaffed.length} shifts need`} more people
+      <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+        {coverage.understaffed.map((u) => <li key={u.shiftId}>{u.label}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+/** Horizontal timeline: green = covered, purple stripes = handoff overlap, red = gap, grey = closed. */
 export function CoverageTimeline({ coverage }: { coverage: Coverage }) {
   const total = coverage.windowEnd - coverage.windowStart;
   const pct = (t: number) => ((t - coverage.windowStart) / total) * 100;
@@ -42,16 +55,33 @@ export function CoverageTimeline({ coverage }: { coverage: Coverage }) {
         </span>
         <span className="muted">
           {fmtRange(coverage.windowStart, coverage.windowEnd)} · target 100%
-          {coverage.fullyCovered ? ' · ✓ site staffed every minute' : ''}
+          {coverage.fullyCovered ? (coverage.coverageMode === 'custom' ? ' · ✓ staffed every open minute' : ' · ✓ site staffed every minute') : ''}
         </span>
       </div>
       <div className="timeline" role="img" aria-label={`Coverage timeline: ${coverage.coveragePct}% covered, ${coverage.gaps.length} gaps`}>
-        {coverage.segments.map((s) => (
+        {(coverage.closed ?? []).map((c) => (
+          <div
+            key={`closed-${c.start}`}
+            className="seg closed"
+            style={{ left: `${pct(c.start)}%`, width: `${pct(c.end) - pct(c.start)}%` }}
+            title={`${fmtRange(c.start, c.end)}: closed`}
+          />
+        ))}
+        {coverage.segments.filter((s) => s.count > 0).map((s) => (
           <div
             key={s.start}
-            className={`seg ${s.count === 0 ? 'c0' : s.count === 1 ? 'c1' : 'c2'}`}
+            className={`seg ${s.count === 1 ? 'c1' : 'c2'}`}
             style={{ left: `${pct(s.start)}%`, width: `${pct(s.end) - pct(s.start)}%` }}
             title={`${fmtRange(s.start, s.end)}: ${s.count} on site`}
+          />
+        ))}
+        {/* Only empty minutes inside the coverage hours are gaps; empty closed hours stay grey. */}
+        {coverage.gaps.map((g) => (
+          <div
+            key={`gap-${g.start}`}
+            className="seg c0"
+            style={{ left: `${pct(g.start)}%`, width: `${pct(g.end) - pct(g.start)}%` }}
+            title={`${fmtRange(g.start, g.end)}: GAP, nobody on site`}
           />
         ))}
       </div>
@@ -66,6 +96,7 @@ export function CoverageTimeline({ coverage }: { coverage: Coverage }) {
         <span><i style={{ background: '#16a34a' }} />1 on site</span>
         <span><i style={{ background: 'repeating-linear-gradient(45deg,#15803d 0 4px,#6d28d9 4px 8px)' }} />2+ on site (planned handoff)</span>
         <span><i style={{ background: 'repeating-linear-gradient(45deg,#b91c1c 0 4px,#fff 4px 6px)' }} />GAP — nobody on site</span>
+        {coverage.closed?.length > 0 && <span><i className="closed-swatch" />Closed (outside coverage hours)</span>}
       </div>
     </div>
   );

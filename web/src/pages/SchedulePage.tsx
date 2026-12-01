@@ -9,7 +9,7 @@ import { SITE_TZ, calendarWeekRange, currentMonday } from '../time';
 import { WeekView } from '../components/WeekView';
 import { MonthView, monthGridRange } from '../components/MonthView';
 import { ShiftDialog } from '../components/ShiftDialog';
-import { CoverageTimeline, EarlyStartList, GapAlerts } from '../components/Coverage';
+import { CoverageTimeline, EarlyStartList, GapAlerts, UnderstaffedAlerts } from '../components/Coverage';
 import { errorText, useUi } from '../components/ui';
 
 export function SchedulePage() {
@@ -73,7 +73,7 @@ export function SchedulePage() {
     try {
       const r = await api<{ created: number; chain: { ok: boolean; problems: ChainProblem[] } }>(`/weeks/${monday}/generate`, { method: 'POST' });
       toast('success', `Created ${r.created} shifts from templates`);
-      if (!r.chain.ok) r.chain.problems.forEach((p) => toast('warning', `Template chain: ${p.message}`));
+      if (!r.chain.ok) r.chain.problems.filter((p) => (p.severity ?? 'error') === 'error').forEach((p) => toast('warning', `Templates: ${p.message}`));
       qc.invalidateQueries();
     } catch (e) {
       toast('error', errorText(e));
@@ -128,6 +128,7 @@ export function SchedulePage() {
       {coverage.data && measureRange && (
         <section aria-label="Coverage" style={{ marginBottom: 12 }}>
           <GapAlerts coverage={coverage.data} />
+          <UnderstaffedAlerts coverage={coverage.data} />
           <CoverageTimeline coverage={coverage.data} />
         </section>
       )}

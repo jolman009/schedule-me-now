@@ -1,6 +1,6 @@
 # Custom shift blocks: research and design
 
-Status: **design proposal, awaiting approval** (2026-12-01)
+Status: **approved and built** (2026-12-01). Decisions: single-site scope for now, overlaps are warnings, breaks reduce paid hours only.
 
 Goal: let each business define its own shift blocks (names, days, start/end, breaks, roles) instead of the built-in 24/7 pattern, and stop flagging GAPs when the business is closed.
 
@@ -115,7 +115,7 @@ Following the cross-app pattern (presets carry position, break and color, and "2
 - **Headcount** is checked per shift, separately from GAPs:
   - A shift with fewer active assignments than its headcount is reported as **understaffed** ("Cashier 9–5: 1 of 2"). It appears in the schedule view, the coverage response and the weekly report.
   - The coverage % keeps meaning "someone was on site during open hours", which is what the GAP alarm is for.
-  - Today one shift row takes one assignment, and the server rejects a second. With `headcount > 1` it accepts up to `headcount` assignments, and the rules (double-booking, rest and so on) still apply per worker.
+  - Several workers could already share one shift before this change. To keep that working for the original site, going over headcount is a **warning** (`OVERSTAFFED`), not an error. The rules (double-booking, rest and so on) still apply per worker.
 - **Breaks** are deducted from paid hours in `weeklyHours` and the weekly report, so overtime is based on paid time. They don't reduce coverage: a person on break is treated as still on site. The default is 0, so the existing site's hours don't change.
 - **Not in this phase:** matching workers to positions (qualifications), open-shift claiming and auto-assign. The schema leaves room for a `WorkerPosition` join table later.
 
@@ -156,10 +156,10 @@ Following the cross-app pattern (presets carry position, break and color, and "2
   - GET and PUT coverage hours
   - a 9–5 setup reports 100% with no GAPs once it's staffed
   - the gap guard ignores closed hours
-  - a template with headcount 2 accepts two assignments, reports understaffed with one, and rejects a third
+  - a shift with headcount 2 is reported understaffed with one person, not with two, and a third person gets an `OVERSTAFFED` warning
 - **Existing tests:** all unchanged and still passing.
 
-### Open questions for approval
-1. **Org scope:** build on the single site now, as above, or add the `Organization` model first?
-2. **Overlaps become warnings**, not errors, in the template check. OK?
-3. **Breaks don't reduce coverage**, only paid hours. OK?
+### Decisions (approved)
+1. **Org scope:** build on the single site now. Add `orgId` to `Setting` and `Position` along with every other table when organizations arrive.
+2. **Overlaps are warnings**, not errors, in the template check.
+3. **Breaks reduce paid hours only**, not coverage.
