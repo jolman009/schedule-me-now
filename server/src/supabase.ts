@@ -92,6 +92,7 @@ export interface AuthAdmin {
   sendPasswordReset(email: string, redirectTo: string): Promise<void>;
   /** Delete the Supabase account (they can no longer sign in). */
   deleteUser(authUserId: string): Promise<void>;
+  /** null when no such sign-in exists (e.g. it was deleted); throws if Supabase can't be reached. */
   getUser(authUserId: string): Promise<AuthUserInfo | null>;
 }
 
@@ -112,7 +113,9 @@ class SupabaseAuthAdmin implements AuthAdmin {
       throw new AuthAdminError('Supabase is not configured on the server (SUPABASE_URL / SUPABASE_SECRET_KEY)', 'NOT_CONFIGURED');
     }
     this.client ??= createClient(supabaseConfig.url, supabaseConfig.secretKey, {
-      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+      // "implicit": links in emails this server triggers (invites, resets) carry the session in
+      // the URL, so they work in any browser. (PKCE links only work in the browser that started them.)
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false, flowType: 'implicit' },
     });
     return this.client;
   }
@@ -144,7 +147,9 @@ class SupabaseAuthAdmin implements AuthAdmin {
 
   async getUser(authUserId: string) {
     const { data, error } = await this.admin.auth.admin.getUserById(authUserId);
-    if (error || !data.user) return null;
+    // "Not found" means the sign-in was deleted; anything else is an outage, not an answer.
+    if (error && error.status !== 404) throw new AuthAdminError(`Couldn't reach Supabase Auth: ${error.message}`, 'FAILED');
+    if (!data?.user) return null;
     return { id: data.user.id, email: (data.user.email ?? '').toLowerCase(), emailConfirmed: !!data.user.email_confirmed_at };
   }
 }

@@ -1,24 +1,22 @@
 import type { Issue, Gap } from '@shift/core';
 
-const TOKEN_KEY = 'shift-token';
-
+/**
+ * The current Supabase access token, kept up to date by auth.tsx (Supabase refreshes
+ * it automatically). Held in memory: supabase-js stores the session itself.
+ */
+let accessToken: string | null = null;
 export const tokenStore = {
-  get: () => {
-    try {
-      return localStorage.getItem(TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  },
+  get: () => accessToken,
   set: (t: string | null) => {
-    try {
-      if (t) localStorage.setItem(TOKEN_KEY, t);
-      else localStorage.removeItem(TOKEN_KEY);
-    } catch {
-      /* storage unavailable */
-    }
+    accessToken = t;
   },
 };
+
+/** Called when the server says the session is no longer valid (auth.tsx signs out). */
+let onUnauthorized: (reason: string) => void = () => {};
+export function setUnauthorizedHandler(fn: (reason: string) => void) {
+  onUnauthorized = fn;
+}
 
 export interface GapWithLabel extends Gap {
   label: string;
@@ -28,7 +26,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
-    public body: { code?: string; gaps?: GapWithLabel[]; issues?: Issue[]; requiresConfirmation?: boolean } = {},
+    public body: { code?: string; gaps?: GapWithLabel[]; issues?: Issue[]; requiresConfirmation?: boolean; field?: string } = {},
   ) {
     super(message);
   }
@@ -47,21 +45,13 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && token) {
-      tokenStore.set(null);
-      try {
-        sessionStorage.setItem('signed-out-reason', data.error ?? 'Please sign in again');
-      } catch {
-        /* storage unavailable */
-      }
-      window.location.assign('/login');
-    }
+    if (res.status === 401 && token) onUnauthorized(data.error ?? 'Please sign in again');
     throw new ApiError(res.status, data.error ?? res.statusText, data);
   }
   return data as T;
 }
 
-/** URL for a file download (CSV/ICS/PDF). Token goes in the query because it's a plain link. */
+/** URL for a file download (CSV/ICS/PDF). The token goes in the query because it's a plain link. */
 export function downloadUrl(path: string, params: Record<string, string>) {
   const q = new URLSearchParams({ ...params, token: tokenStore.get() ?? '' });
   return `/api${path}?${q}`;

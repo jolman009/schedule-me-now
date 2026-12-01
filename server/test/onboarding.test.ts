@@ -65,9 +65,10 @@ describe('accounts from before the switch to email sign-in', () => {
     fakeAdmin.addUser('legacy-unverified', 'legacy.admin@example.com', false);
     const unverified = await tokenFor('legacy-unverified', 'legacy.admin@example.com');
     expect((await request(app).get('/api/auth/me').set(as(unverified))).body.user).toBeNull();
-    // A token claiming the email for a different Supabase user that Supabase doesn't know: not linked.
+    // A token for a Supabase user that doesn't exist (any more): refused, not linked.
     const forgedEmail = await tokenFor('nobody-knows-me', 'legacy.admin@example.com');
-    expect((await request(app).get('/api/auth/me').set(as(forgedEmail))).body.user).toBeNull();
+    expect((await request(app).get('/api/auth/me').set(as(forgedEmail))).status).toBe(401);
+    expect((await prisma.user.findUniqueOrThrow({ where: { email: 'legacy.admin@example.com' } })).authUserId).toBeNull();
     // Verified: linked to the existing account and business.
     fakeAdmin.addUser('legacy-verified', 'legacy.admin@example.com', true);
     const verified = await tokenFor('legacy-verified', 'legacy.admin@example.com');
@@ -102,6 +103,12 @@ describe('inviting a worker', () => {
     expect((await request(app).get('/api/me/shifts').query({ from: '2030-01-01T00:00:00Z', to: '2030-02-01T00:00:00Z' }).set(as(ivy))).status).toBe(403);
     const after = (await request(app).get('/api/workers').set(as(sup))).body;
     expect(after.find((x: { id: string }) => x.id === w.id).user).toBeNull();
+
+    // Her old token still verifies until it expires, but she can't use it to start a business.
+    expect((await request(app).get('/api/auth/me').set(as(ivy))).status).toBe(401);
+    const sneaky = await request(app).post('/api/auth/onboarding').set(as(ivy)).send({ businessName: 'Ivy Co', yourName: 'Ivy', timezone: 'UTC' });
+    expect(sneaky.status).toBe(401);
+    expect(await prisma.organization.findFirst({ where: { name: 'Ivy Co' } })).toBeNull();
   });
 
   it('needs an email address, and refuses one another sign-in already uses', async () => {

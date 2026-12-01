@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
-import { addDays, localWallToUtc, weekStartMonday } from '@shift/core';
+
 import { api, downloadUrl } from '../api';
 import type { Coverage, Shift, Worker, ChainProblem } from '../types';
-import { SITE_TZ, calendarWeekRange, currentMonday } from '../time';
+import { addDays, calendarWeekRange, currentMonday, localDay, localWallToUtc, weekStartMonday } from '../time';
 import { WeekView } from '../components/WeekView';
 import { MonthView, monthGridRange } from '../components/MonthView';
 import { ShiftDialog } from '../components/ShiftDialog';
@@ -15,8 +15,8 @@ import { errorText, useUi } from '../components/ui';
 export function SchedulePage() {
   const [params, setParams] = useSearchParams();
   const view = params.get('view') === 'month' ? 'month' : 'week';
-  const monday = weekStartMonday(params.get('week') ?? currentMonday(), SITE_TZ);
-  const month = params.get('month') ?? DateTime.fromISO(monday, { zone: SITE_TZ }).startOf('month').toISODate()!;
+  const monday = weekStartMonday(params.get('week') ?? currentMonday());
+  const month = params.get('month') ?? localDay(monday).startOf('month').toISODate()!;
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
   const { toast } = useUi();
   const qc = useQueryClient();
@@ -93,7 +93,7 @@ export function SchedulePage() {
 
   const title =
     view === 'week'
-      ? `Week of ${DateTime.fromISO(monday, { zone: SITE_TZ }).toFormat('LLL d, yyyy')}`
+      ? `Week of ${localDay(monday).toFormat('LLL d, yyyy')}`
       : DateTime.fromISO(month).toFormat('LLLL yyyy');
 
   return (

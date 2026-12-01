@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { EARLY_START_LABEL, fmtRange, minutesBetween } from '@shift/core';
+import { EARLY_START_LABEL, minutesBetween } from '@shift/core';
 import { api } from '../api';
 import type { Issue } from '@shift/core';
 import type { Assignment, RankedCandidate, Shift } from '../types';
-import { fromInputValue, hours, toInputValue } from '../time';
+import { fmtRange, fromInputValue, hours, toInputValue } from '../time';
 import { Modal, errorText, useGapGuard, useUi } from './ui';
 
 interface Props {

@@ -91,6 +91,10 @@ async function main() {
     });
   }
 
+  // The demo accounts have no real Supabase sign-in, so nobody can sign in as them.
+  // To explore the demo yourself, set SEED_OWNER_EMAIL to your own email: that account
+  // becomes the demo's owner, linked the first time you sign up with that (verified) email.
+  const ownerEmail = process.env.SEED_OWNER_EMAIL?.trim().toLowerCase() || null;
   const supervisor = await prisma.user.create({
     data: {
       organizationId,
@@ -98,9 +102,14 @@ async function main() {
       email: 'supervisor@example.com',
       name: 'Sam Supervisor',
       role: 'SUPERVISOR',
-      isOwner: true,
+      isOwner: !ownerEmail,
     },
   });
+  if (ownerEmail) {
+    await prisma.user.create({
+      data: { organizationId, email: ownerEmail, name: ownerEmail.split('@')[0], role: 'SUPERVISOR', isOwner: true },
+    });
+  }
 
   const workerIds: Record<string, string> = {};
   for (const w of WORKERS) {
@@ -190,6 +199,11 @@ async function main() {
   });
   console.log(`Seeded weeks ${week1} (with 1 gap + 1 early start) and ${week2} (fully covered).`);
   console.log('Demo Business: supervisor@example.com (admin), alice@example.com … hank@example.com (workers)');
+  console.log(
+    ownerEmail
+      ? `Sign up with ${ownerEmail} to open the Demo Business as its owner.`
+      : 'The demo accounts can’t sign in. Re-run with SEED_OWNER_EMAIL=you@example.com to open the demo yourself.',
+  );
 }
 
 main()

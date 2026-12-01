@@ -1,7 +1,7 @@
-import { addDays, splitByLocalDay, weekStartMonday } from '@shift/core';
+
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
-import { SITE_TZ, todayLocal } from '../time';
+import { addDays, inTz, localDay, splitByLocalDay, todayLocal, weekStartMonday } from '../time';
 import { activeAssignments, isOpen, shiftAriaLabel } from './WeekView';
 
 interface Props {
@@ -14,9 +14,9 @@ interface Props {
 
 /** Calendar range shown for a month: Monday before the 1st through Sunday after the last day. */
 export function monthGridRange(month: string) {
-  const first = DateTime.fromISO(month, { zone: SITE_TZ }).startOf('month');
-  const start = weekStartMonday(first.toISODate()!, SITE_TZ);
-  const lastMonday = weekStartMonday(first.endOf('month').toISODate()!, SITE_TZ);
+  const first = localDay(month).startOf('month');
+  const start = weekStartMonday(first.toISODate()!);
+  const lastMonday = weekStartMonday(first.endOf('month').toISODate()!);
   const end = addDays(lastMonday, 7);
   return { start, end };
 }
@@ -35,7 +35,7 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
         <div key={d} className="dow" role="columnheader">{d}</div>
       ))}
       {days.map((d) => {
-        const dt = DateTime.fromISO(d, { zone: SITE_TZ });
+        const dt = localDay(d);
         const starting = shifts.filter((s) => s.localDate === d);
         // Overnight shifts that started yesterday also appear on this day.
         const continuing = shifts.filter(
@@ -48,7 +48,7 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
             role="gridcell"
             className={`month-cell ${dt.month !== monthNum ? 'other' : ''} ${gapDays.has(d) ? 'has-gap' : ''}`}
           >
-            <button className="secondary small" onClick={() => onOpenWeek(weekStartMonday(d, SITE_TZ))} aria-label={`Open week of ${dt.toFormat('LLL d')}`}>
+            <button className="secondary small" onClick={() => onOpenWeek(weekStartMonday(d))} aria-label={`Open week of ${dt.toFormat('LLL d')}`}>
               <span className="date">{dt.day}</span>
               {d === today && <span className="sr-only"> (today)</span>}
             </button>
@@ -58,12 +58,12 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
             </span>
             {continuing.map((s) => (
               <button key={`c-${s.id}`} className={`chip ${isOpen(s) ? 'open' : ''}`} style={{ background: isOpen(s) ? undefined : activeAssignments(s)[0].worker.color }} onClick={() => onOpenShift(s)} aria-label={shiftAriaLabel(s) + ' (continued from previous day)'}>
-                ↳ {isOpen(s) ? 'OPEN' : activeAssignments(s)[0].worker.name.split(' ')[0]} until {DateTime.fromISO(s.endUtc, { zone: SITE_TZ }).toFormat('ha')}
+                ↳ {isOpen(s) ? 'OPEN' : activeAssignments(s)[0].worker.name.split(' ')[0]} until {inTz(s.endUtc).toFormat('ha')}
               </button>
             ))}
             {starting.map((s) => (
               <button key={s.id} className={`chip ${isOpen(s) ? 'open' : ''}`} style={{ background: isOpen(s) ? undefined : activeAssignments(s)[0].worker.color }} onClick={() => onOpenShift(s)} aria-label={shiftAriaLabel(s)}>
-                {DateTime.fromISO(s.startUtc, { zone: SITE_TZ }).toFormat('ha')} {isOpen(s) ? 'OPEN' : activeAssignments(s).map((a) => a.worker.name.split(' ')[0]).join(', ')}
+                {inTz(s.startUtc).toFormat('ha')} {isOpen(s) ? 'OPEN' : activeAssignments(s).map((a) => a.worker.name.split(' ')[0]).join(', ')}
                 {splitByLocalDay(new Date(s.startUtc), new Date(s.endUtc)).length > 1 && ' →'}
               </button>
             ))}

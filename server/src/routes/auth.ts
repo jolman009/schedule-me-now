@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { analyzeEarlyStarts } from '@shift/core';
 import { HttpError, ah, config, findAppUser, prisma, requireAuth, requireIdentity, type Role } from '../infra';
 import { createBusiness, loadAssignments, toTimes } from '../schedule';
-import { supabaseConfig } from '../supabase';
+import { getAuthAdmin, supabaseConfig } from '../supabase';
 import { timezoneSchema } from './admin';
 
 /**
@@ -11,6 +11,23 @@ import { timezoneSchema } from './admin';
  * with Supabase Auth. These routes only connect a verified Supabase user to a business.
  */
 export const authRouter = Router();
+
+/**
+ * Supabase keeps accepting a deleted person's access token until it expires (up to an
+ * hour). Someone with no business yet might be a removed worker or admin, so check the
+ * sign-in still exists before offering "set up your business".
+ * `strict` (when creating a business) refuses if Supabase can't be reached to check.
+ */
+async function assertSignInExists(sub: string, strict: boolean) {
+  let info;
+  try {
+    info = await getAuthAdmin().getUser(sub);
+  } catch {
+    if (strict) throw new HttpError(503, 'Couldn’t confirm your account right now. Please try again in a minute.');
+    return;
+  }
+  if (!info) throw new HttpError(401, 'This sign-in was removed. Ask your admin for a new invitation.');
+}
 
 /** Public settings the browser needs to talk to Supabase (both are safe to expose). */
 export const publicConfigRouter = Router();
@@ -32,6 +49,7 @@ authRouter.get(
   ah(async (req, res) => {
     const u = await findAppUser(req.identity!);
     if (!u) {
+      await assertSignInExists(req.identity!.sub, false);
       res.json({ user: null, email: req.identity!.email, needsOnboarding: true });
       return;
     }
@@ -66,6 +84,7 @@ authRouter.post(
       .parse(req.body);
     if (!identity.email) throw new HttpError(400, 'Your account has no email address');
     if (await findAppUser(identity)) throw new HttpError(409, 'You already belong to a business');
+    await assertSignInExists(identity.sub, true);
     if (await prisma.user.findUnique({ where: { email: identity.email } })) {
       // Another sign-in already uses this email (e.g. an invitation that wasn't accepted).
       throw new HttpError(409, `${identity.email} is already part of a business. Ask its admin, or sign in with that account.`);

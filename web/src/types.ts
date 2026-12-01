@@ -7,8 +7,12 @@ export interface User {
   name: string;
   role: 'SUPERVISOR' | 'WORKER';
   workerId: string | null;
-  /** True after a first sign-in or a reset: must choose a new password before anything else. */
-  mustChangePassword: boolean;
+  /** Created the business; can't be removed by other admins. */
+  isOwner: boolean;
+  organizationId: string;
+  organizationName: string;
+  /** The business's time zone; everything is shown in it. */
+  tz: string;
 }
 
 export interface Worker {
@@ -22,8 +26,8 @@ export interface Worker {
   notes: string;
   availability: { id?: string; dayOfWeek: number; startTime: string; endTime: string }[];
   timeOff: { id: string; startUtc: string; endUtc: string; reason: string }[];
-  /** The worker's sign-in, if they have one. */
-  user?: { email: string; mustChangePassword: boolean } | null;
+  /** The worker's sign-in (invited by email), if they have one. */
+  user?: { email: string } | null;
 }
 
 export interface Template {
