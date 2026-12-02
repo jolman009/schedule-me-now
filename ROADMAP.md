@@ -47,6 +47,7 @@ Schedule Me Now already covers copying a week (generate from templates), open sh
 
 ## Done
 
+- **Week start and shift delete (Dec 2026).** Each business picks the day its week starts on (Sunday by default for new sign-ups); a visible Delete shift button in the shift dialog.
 - **Multiple businesses (Dec 2026).** Supabase Auth sign-up with email verification, a landing page, "set up your business", invitations by email for workers and admins, password resets, a time zone per business, and full data isolation between businesses (with tests that try to cross it). Existing data became the first business, "My Business".
 - **Start fresh and worker delete.** Clear demo data from a business; permanently delete a worker.
 - **Admin accounts, change password, faster startup.**

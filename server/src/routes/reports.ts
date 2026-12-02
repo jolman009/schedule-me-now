@@ -8,7 +8,7 @@ import {
   fmtRange,
   localWallToUtc,
   minutesBetween,
-  weekStartMonday,
+  weekStartOf,
   weeklyReport,
   EARLY_START_LABEL,
 } from '@shift/core';
@@ -21,13 +21,14 @@ reportsRouter.use(requireAuth);
 const DAY = 86_400_000;
 
 /**
- * Coverage window for a week: Monday 12am → NEXT Monday 8am (matches the week view).
- * Includes the full Sunday 8pm–Monday 8am shift so its gap is never clipped at midnight.
+ * Coverage window for a week: first day 12am → 8am on the first day of the NEXT week
+ * (matches the week view). Includes the last day's overnight shift (e.g. Sunday 8pm–
+ * Monday 8am) so its gap is never clipped at midnight.
  */
-function scheduleWeek(monday: string, tz: string) {
+function scheduleWeek(firstDay: string, tz: string) {
   return {
-    from: localWallToUtc(monday, 0, tz),
-    to: localWallToUtc(addDays(monday, 7, tz), 8 * 60, tz),
+    from: localWallToUtc(firstDay, 0, tz),
+    to: localWallToUtc(addDays(firstDay, 7, tz), 8 * 60, tz),
   };
 }
 
@@ -36,7 +37,7 @@ reportsRouter.get(
   requireSupervisor,
   ah(async (req, res) => {
     const org = req.user!;
-    const week = weekStartMonday(String(req.query.week ?? new Date().toISOString().slice(0, 10)), org.tz);
+    const week = weekStartOf(String(req.query.week ?? new Date().toISOString().slice(0, 10)), org.tz, org.weekStartsOn);
     const { from, to } = scheduleWeek(week, org.tz);
     const [workers, rules, rows, coverage] = await Promise.all([
       loadWorkers(org),

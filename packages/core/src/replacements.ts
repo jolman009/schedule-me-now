@@ -48,7 +48,7 @@ export function rankCandidates(
       const mine = allAssignments.filter((a) => a.workerId === w.id && isActive(a));
       const issues = validateAssignment({ worker: w, shift, workerAssignments: mine, rules, tz });
       const others = mine.filter((a) => a.shiftId !== shift.id);
-      const hrs = weeklyHours(others, ss, tz);
+      const hrs = weeklyHours(others, ss, tz, rules.weekStartsOn);
       let restBefore: number | null = null;
       let restAfter: number | null = null;
       for (const o of others) {
@@ -101,8 +101,8 @@ export function weeklyReport(
 ): WorkerWeekReport[] {
   return workers.map((w) => {
     const mine = assignments.filter((a) => a.workerId === w.id && isActive(a));
-    const hrs = weeklyHours(mine, weekAnyInstant, tz);
-    const inWeek = mine.filter((a) => weeklyHours([a], weekAnyInstant, tz) > 0);
+    const hrs = weeklyHours(mine, weekAnyInstant, tz, rules.weekStartsOn);
+    const inWeek = mine.filter((a) => weeklyHours([a], weekAnyInstant, tz, rules.weekStartsOn) > 0);
     const early = inWeek.reduce((s, a) => s + earlyStartMinutes(a), 0) / 60;
     const limit = Math.min(rules.overtimeWeeklyHours, w.maxWeeklyHours);
     return {

@@ -13,6 +13,8 @@ export interface User {
   organizationName: string;
   /** The business's time zone; everything is shown in it. */
   tz: string;
+  /** ISO weekday the business's week starts on (1 = Monday … 7 = Sunday). */
+  weekStartsOn: number;
 }
 
 export interface Worker {

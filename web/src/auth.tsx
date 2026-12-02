@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, Re
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { api, setUnauthorizedHandler, tokenStore } from './api';
 import { getSupabase } from './supabase';
-import { setBusinessTz } from './time';
+import { setBusinessTz, setBusinessWeekStart } from './time';
 import type { User } from './types';
 
 /**
@@ -50,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setUser = useCallback((u: User) => {
     setBusinessTz(u.tz);
+    setBusinessWeekStart(u.weekStartsOn);
     setUserState(u);
     setNeedsOnboarding(false);
   }, []);

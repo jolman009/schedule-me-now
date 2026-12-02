@@ -19,6 +19,8 @@ model Organization {
   name          String
   /// IANA time zone the business's schedule is shown in, e.g. "America/Chicago"
   timezone      String          @default("America/Chicago")
+  /// ISO weekday the schedule week starts on: 1 = Monday … 7 = Sunday
+  weekStartsOn  Int             @default(1)
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
   users         User[]
@@ -123,7 +125,7 @@ model Shift {
   templateId     String?
   template       ShiftTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   name           String
-  weekStart      String // local Monday (YYYY-MM-DD) of the schedule week
+  weekStart      String // first day (YYYY-MM-DD) of the schedule week the shift was created in
   localDate      String // local date the shift starts on (the day it belongs to)
   startUtc       DateTime
   endUtc         DateTime

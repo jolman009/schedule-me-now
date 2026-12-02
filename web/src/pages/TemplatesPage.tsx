@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { WEEKDAY_NAMES, formatHHMM, parseHHMM } from '@shift/core';
 import { api } from '../api';
 import type { ChainProblem, Template } from '../types';
-import { hours } from '../time';
+import { getWeekStart, hours, weekdayOrder } from '../time';
 import { errorText, useUi } from '../components/ui';
 
 interface Res { templates: Template[]; chain: { ok: boolean; problems: ChainProblem[] } }
@@ -14,6 +14,9 @@ const endLabel = (t: Template) => {
   const label = formatHHMM(end % 1440);
   return day ? `${WEEKDAY_NAMES[((t.dayOfWeek - 1 + day) % 7) + 1].slice(0, 3)} ${label}` : label === '00:00' ? '24:00' : label;
 };
+
+/** Position of an ISO weekday in the business's week (0 = first day). */
+const dayIndex = (isoDay: number) => (isoDay - getWeekStart() + 7) % 7;
 
 export function TemplatesPage() {
   const q = useQuery({ queryKey: ['templates'], queryFn: () => api<Res>('/templates') });
@@ -53,7 +56,9 @@ export function TemplatesPage() {
         <table>
           <thead><tr><th>Name</th><th>Starts</th><th>Ends</th><th>Duration</th><th>Crosses midnight</th><th>Early start allowed</th><th>Active</th></tr></thead>
           <tbody>
-            {(data?.templates ?? []).map((t) => (
+            {[...(data?.templates ?? [])]
+              .sort((a, b) => dayIndex(a.dayOfWeek) - dayIndex(b.dayOfWeek) || a.startTime.localeCompare(b.startTime))
+              .map((t) => (
               <tr key={t.id} style={t.active ? {} : { opacity: 0.6 }}>
                 <td>{t.name}</td>
                 <td>
@@ -84,7 +89,7 @@ export function TemplatesPage() {
         <input id="tn" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         <label className="sr-only" htmlFor="td">Day</label>
         <select id="td" value={draft.dayOfWeek} onChange={(e) => setDraft({ ...draft, dayOfWeek: Number(e.target.value) })}>
-          {[1, 2, 3, 4, 5, 6, 7].map((d) => <option key={d} value={d}>{WEEKDAY_NAMES[d]}</option>)}
+          {weekdayOrder().map((d) => <option key={d} value={d}>{WEEKDAY_NAMES[d]}</option>)}
         </select>
         <label className="sr-only" htmlFor="tt">Start</label>
         <input id="tt" type="time" value={draft.startTime} onChange={(e) => setDraft({ ...draft, startTime: e.target.value })} />

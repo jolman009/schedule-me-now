@@ -7,7 +7,7 @@ import {
   rankCandidates,
   validateActualTimes,
   validateAssignment,
-  weekStartMonday,
+  weekStartOf,
 } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
 import { notifyOpenShift, notifyWorker } from '../notify';
@@ -120,16 +120,19 @@ scheduleRouter.get(
 );
 
 scheduleRouter.post(
-  '/weeks/:monday/generate',
+  '/weeks/:first/generate',
   ah(async (req, res) => {
-    const monday = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.params.monday);
+    const first = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.params.first);
     const org = req.user!;
-    if (weekStartMonday(monday, org.tz) !== monday) throw new HttpError(400, `${monday} is not a Monday`);
-    const result = await generateWeekShifts(org, monday);
-    await audit(org, 'week.generate', 'Week', monday, `Generated ${result.created} shifts for week of ${monday}`);
+    if (weekStartOf(first, org.tz, org.weekStartsOn) !== first) {
+      const day = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][org.weekStartsOn - 1];
+      throw new HttpError(400, `${first} isn't the first day of a week (your weeks start on ${day})`);
+    }
+    const result = await generateWeekShifts(org, first);
+    await audit(org, 'week.generate', 'Week', first, `Generated ${result.created} shifts for week of ${first}`);
     if (result.created) {
       const open = await prisma.shift.findMany({
-        where: { organizationId: org.organizationId, weekStart: monday, assignments: { none: {} } },
+        where: { organizationId: org.organizationId, weekStart: first, assignments: { none: {} } },
       });
       for (const s of open) await notifyOpenShift(org, s, 'newly generated week');
     }
@@ -153,7 +156,7 @@ scheduleRouter.post(
         ...body,
         organizationId: org.organizationId,
         localDate: local.toISODate()!,
-        weekStart: weekStartMonday(body.startUtc, org.tz),
+        weekStart: weekStartOf(body.startUtc, org.tz, org.weekStartsOn),
       },
     });
     await audit(org, 'shift.create', 'Shift', shift.id, `Created extra shift ${shift.name}`, undefined, shift);

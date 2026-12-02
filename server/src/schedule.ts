@@ -26,6 +26,8 @@ const DAY = 86_400_000;
 export interface Org {
   organizationId: string;
   tz: string;
+  /** ISO weekday the business's week starts on (1 = Monday, 7 = Sunday). */
+  weekStartsOn: number;
 }
 
 export type AssignmentRow = Assignment & { shift: Shift; worker: Worker };
@@ -36,10 +38,11 @@ export async function getRules(org: Org): Promise<RulesConfig> {
   const row = await prisma.setting.findUnique({
     where: { organizationId_key: { organizationId: org.organizationId, key: 'rules' } },
   });
-  return { ...DEFAULT_RULES, ...(row ? JSON.parse(row.value) : {}) };
+  // The week start lives in the business settings; weekly hours and overtime follow it.
+  return { ...DEFAULT_RULES, ...(row ? JSON.parse(row.value) : {}), weekStartsOn: org.weekStartsOn };
 }
 
-export async function saveRules(org: Org, rules: RulesConfig) {
+export async function saveRules(org: Org, { weekStartsOn: _fromBusiness, ...rules }: RulesConfig) {
   await prisma.setting.upsert({
     where: { organizationId_key: { organizationId: org.organizationId, key: 'rules' } },
     create: { organizationId: org.organizationId, key: 'rules', value: JSON.stringify(rules) },
@@ -178,20 +181,29 @@ export async function guardGaps(
 }
 
 // ---------- week generation ----------
-export async function generateWeekShifts(org: Org, monday: string) {
+/**
+ * Create the week's shifts from the active templates. `firstDay` is the first day of
+ * the business's week. A template's shift is skipped if that day already has one, so
+ * generating twice (or after changing which day the week starts on) never duplicates.
+ */
+export async function generateWeekShifts(org: Org, firstDay: string) {
   const templates = await prisma.shiftTemplate.findMany({ where: { organizationId: org.organizationId, active: true } });
   const defs = templates.map(toTemplateDef);
   const chain = validateTemplateChain(defs);
-  const instances = generateWeek(defs, monday, org.tz);
-  const existing = await prisma.shift.findMany({ where: { organizationId: org.organizationId, weekStart: monday } });
-  const have = new Set(existing.map((s) => s.templateId));
-  const toCreate = instances.filter((i) => !have.has(i.templateId));
+  const instances = generateWeek(defs, firstDay, org.tz, org.weekStartsOn);
+  const dates = [...new Set(instances.map((i) => i.localDate))];
+  const existing = await prisma.shift.findMany({
+    where: { organizationId: org.organizationId, localDate: { in: dates }, templateId: { not: null } },
+    select: { templateId: true, localDate: true },
+  });
+  const have = new Set(existing.map((s) => `${s.templateId}|${s.localDate}`));
+  const toCreate = instances.filter((i) => !have.has(`${i.templateId}|${i.localDate}`));
   await prisma.shift.createMany({
     data: toCreate.map((i) => ({
       organizationId: org.organizationId,
       templateId: i.templateId,
       name: i.name,
-      weekStart: monday,
+      weekStart: firstDay,
       localDate: i.localDate,
       startUtc: i.startUtc,
       endUtc: i.endUtc,
@@ -209,10 +221,11 @@ export async function generateWeekShifts(org: Org, monday: string) {
 export async function createBusiness(params: {
   name: string;
   timezone: string;
+  weekStartsOn?: number;
   owner: { authUserId: string; email: string; name: string };
 }) {
   return prisma.$transaction(async (tx) => {
-    const org = await tx.organization.create({ data: { name: params.name, timezone: params.timezone } });
+    const org = await tx.organization.create({ data: { name: params.name, timezone: params.timezone, weekStartsOn: params.weekStartsOn ?? 1 } });
     const owner = await tx.user.create({
       data: {
         organizationId: org.id,

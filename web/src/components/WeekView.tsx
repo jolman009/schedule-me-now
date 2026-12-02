@@ -5,7 +5,7 @@ import type { Coverage, Shift } from '../types';
 import { addDays, dstDayLabel, fmtRange, hours, inTz, localDay, splitByLocalDay, todayLocal } from '../time';
 
 interface Props {
-  monday: string;
+  weekStart: string;
   shifts: Shift[];
   coverage?: Coverage;
   onOpenShift: (s: Shift) => void;
@@ -39,9 +39,9 @@ export function shiftAriaLabel(s: Shift, piece?: DaySegment) {
   return `${s.name}, ${fmtRange(new Date(s.startUtc), new Date(s.endUtc))}${cont}: ${who}`;
 }
 
-export function WeekView({ monday, shifts, coverage, onOpenShift, onDropWorker }: Props) {
+export function WeekView({ weekStart, shifts, coverage, onOpenShift, onDropWorker }: Props) {
   const [dragOver, setDragOver] = useState<string | null>(null);
-  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const today = todayLocal();
   const early = earlyPieces(shifts);
   const gapPieces = (coverage?.gaps ?? []).flatMap((g) => splitByLocalDay(g.start, g.end).map((p) => ({ p, g })));

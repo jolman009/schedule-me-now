@@ -73,17 +73,19 @@ export function computeCrossesMidnight(startMin: number, duration: number): bool
 /** Generate concrete shifts for the week whose Monday is `mondayLocalDate`. */
 export function generateWeek(
   templates: ShiftTemplateDef[],
-  mondayLocalDate: string,
+  firstDayLocalDate: string,
   tz = SITE_TZ,
+  /** ISO weekday the business's week starts on (1 = Monday, 7 = Sunday). */
+  startsOn: number = 1,
 ): ShiftInstance[] {
-  const monday = DateTime.fromISO(mondayLocalDate, { zone: tz });
-  if (!monday.isValid || monday.weekday !== 1) {
-    throw new Error(`generateWeek expects a Monday, got ${mondayLocalDate}`);
+  const first = DateTime.fromISO(firstDayLocalDate, { zone: tz });
+  if (!first.isValid || first.weekday !== startsOn) {
+    throw new Error(`generateWeek expects a week starting on ISO weekday ${startsOn}, got ${firstDayLocalDate}`);
   }
   return templates
     .filter((t) => t.active !== false)
     .map((t) => {
-      const localDate = addDays(mondayLocalDate, t.dayOfWeek - 1, tz);
+      const localDate = addDays(firstDayLocalDate, (t.dayOfWeek - startsOn + 7) % 7, tz);
       const startUtc = localWallToUtc(localDate, parseHHMM(t.startTime), tz);
       const endUtc = addWallMinutes(startUtc, t.durationMinutes, tz);
       return {

@@ -72,12 +72,14 @@ adminRouter.put(
 export const timezoneSchema = z
   .string()
   .refine((tz) => IANAZone.isValidZone(tz), 'Unknown time zone');
+/** ISO weekday: 1 = Monday … 7 = Sunday. */
+export const weekStartsOnSchema = z.number().int().min(1, 'Choose a day').max(7, 'Choose a day');
 
 adminRouter.get(
   '/business',
   ah(async (req, res) => {
     const org = await prisma.organization.findUniqueOrThrow({ where: { id: req.user!.organizationId } });
-    res.json({ id: org.id, name: org.name, timezone: org.timezone });
+    res.json({ id: org.id, name: org.name, timezone: org.timezone, weekStartsOn: org.weekStartsOn });
   }),
 );
 
@@ -85,11 +87,17 @@ adminRouter.put(
   '/business',
   ah(async (req, res) => {
     const user = req.user!;
-    const body = z.object({ name: z.string().trim().min(1).max(100).optional(), timezone: timezoneSchema.optional() }).parse(req.body);
+    const body = z
+      .object({
+        name: z.string().trim().min(1).max(100).optional(),
+        timezone: timezoneSchema.optional(),
+        weekStartsOn: weekStartsOnSchema.optional(),
+      })
+      .parse(req.body);
     const before = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId } });
     const org = await prisma.organization.update({ where: { id: user.organizationId }, data: body });
-    await audit(user, 'business.update', 'Organization', org.id, 'Updated business settings', { name: before.name, timezone: before.timezone }, body);
-    res.json({ id: org.id, name: org.name, timezone: org.timezone });
+    await audit(user, 'business.update', 'Organization', org.id, 'Updated business settings', { name: before.name, timezone: before.timezone, weekStartsOn: before.weekStartsOn }, body);
+    res.json({ id: org.id, name: org.name, timezone: org.timezone, weekStartsOn: org.weekStartsOn });
   }),
 );
 

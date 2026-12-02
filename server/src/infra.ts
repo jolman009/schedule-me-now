@@ -58,6 +58,8 @@ export interface AuthUser {
   organizationName: string;
   /** The business's IANA time zone; all local dates and times use this. */
   tz: string;
+  /** ISO weekday the business's week starts on (1 = Monday, 7 = Sunday). */
+  weekStartsOn: number;
 }
 
 declare global {
@@ -96,7 +98,7 @@ export const requireIdentity: RequestHandler = (req, _res, next) => {
  * with the same email, but only once Supabase confirms they verified that email.
  */
 export async function findAppUser(claims: AccessClaims) {
-  const include = { organization: { select: { name: true, timezone: true } } } as const;
+  const include = { organization: { select: { name: true, timezone: true, weekStartsOn: true } } } as const;
   const linked = await prisma.user.findUnique({ where: { authUserId: claims.sub }, include });
   if (linked) return linked;
   if (!claims.email) return null;
@@ -131,6 +133,7 @@ export const requireAuth: RequestHandler = (req, res, next) => {
           organizationId: u.organizationId,
           organizationName: u.organization.name,
           tz: u.organization.timezone,
+          weekStartsOn: u.organization.weekStartsOn,
         };
         next();
       })

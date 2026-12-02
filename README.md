@@ -213,7 +213,9 @@ The tests don't need Supabase: they mint their own tokens and use a fake of Supa
 
 ### Accounts
 
-- **Sign up:** anyone can create an account from the landing page. They must confirm their email, then name their business, enter their own name, and choose its time zone. They become its **owner**.
+- **Sign up:** anyone can create an account from the landing page. They must confirm their email, then name their business, enter their own name, and choose its time zone and the day its week starts on (Sunday by default). They become its **owner**.
+- **Business settings** (Settings page): name, time zone, and **week starts on**. The week start sets the calendar's first column, which days "Generate this week" creates, and the 7 days used for weekly hours, overtime and reports. Existing businesses keep Monday.
+- **Delete a shift:** click the shift, then **Delete shift**. If removing it would leave the site unattended, you get the GAP warning first.
 - **Workers:** add a worker with an email address, then Workers → **Sign-in… → Send invitation**. They get an email, choose a password, and see only their own shifts. The same dialog sends a password-reset email or removes their sign-in.
 - **Admins:** the **Admins** page invites more admins, sends reset emails, or removes them. The owner can't be removed, you can't remove yourself, and there's always at least one admin.
 - **Forgot password:** "Forgot password?" on the sign-in page sends a reset link. Signed-in people can use **Change password** in the header.

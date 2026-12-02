@@ -6,7 +6,8 @@ import { EARLY_START_LABEL, WorkerWeekReport } from '@shift/core';
 import { api, downloadUrl, GapWithLabel } from '../api';
 import { useAuth } from '../auth';
 import type { RulesConfig, EarlyStartInfo } from '../types';
-import { addDays, calendarWeekRange, currentMonday, fmt, fmtRange, hours, scheduleWeekRange, weekStartMonday } from '../time';
+import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtRange, getTz, hours, scheduleWeekRange, weekStartOf } from '../time';
+import { WeekStartSelect } from '../components/WeekStartSelect';
 import { errorText, useUi } from '../components/ui';
 
 // ---------- Reports ----------
@@ -17,7 +18,7 @@ interface WeeklyReport {
 
 export function ReportsPage() {
   const [params, setParams] = useSearchParams();
-  const week = weekStartMonday(params.get('week') ?? currentMonday());
+  const week = weekStartOf(params.get('week') ?? currentWeekStart());
   const q = useQuery({ queryKey: ['report', week], queryFn: () => api<WeeklyReport>(`/reports/weekly?week=${week}`) });
   const r = q.data;
   const range = scheduleWeekRange(week);
@@ -105,23 +106,27 @@ export function ActivityPage() {
 function BusinessSettings() {
   const { refreshMe } = useAuth();
   const { toast } = useUi();
-  const q = useQuery({ queryKey: ['business'], queryFn: () => api<{ name: string; timezone: string }>('/admin/business') });
+  const q = useQuery({ queryKey: ['business'], queryFn: () => api<{ name: string; timezone: string; weekStartsOn: number }>('/admin/business') });
+  const qc = useQueryClient();
   const [name, setName] = useState('');
   const [timezone, setTimezone] = useState('');
+  const [weekStartsOn, setWeekStartsOn] = useState(1);
   useEffect(() => {
     if (q.data) {
       setName(q.data.name);
       setTimezone(q.data.timezone);
+      setWeekStartsOn(q.data.weekStartsOn);
     }
   }, [q.data]);
   const zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [timezone];
   if (!q.data) return <p>Loading…</p>;
-  const changed = name.trim() !== q.data.name || timezone !== q.data.timezone;
+  const changed = name.trim() !== q.data.name || timezone !== q.data.timezone || weekStartsOn !== q.data.weekStartsOn;
   const save = async () => {
     try {
-      await api('/admin/business', { method: 'PUT', json: { name: name.trim(), timezone } });
-      await refreshMe(); // header name and time zone update everywhere
+      await api('/admin/business', { method: 'PUT', json: { name: name.trim(), timezone, weekStartsOn } });
+      await refreshMe(); // header name, time zone and week start update everywhere
       await q.refetch();
+      await qc.invalidateQueries(); // weekly hours and reports follow the new week
       toast('success', 'Business settings saved');
     } catch (e) {
       toast('error', errorText(e));
@@ -143,6 +148,13 @@ function BusinessSettings() {
         </select>
         <p className="muted" style={{ fontSize: '0.9rem', margin: '4px 0 0' }}>
           Changing it moves how existing shifts are shown, not when they happen. Shifts generated afterwards follow the new zone.
+        </p>
+      </div>
+      <div className="field">
+        <label htmlFor="biz-week">Week starts on</label>
+        <WeekStartSelect id="biz-week" value={weekStartsOn} onChange={setWeekStartsOn} />
+        <p className="muted" style={{ fontSize: '0.9rem', margin: '4px 0 0' }}>
+          The first column of the calendar, and the 7 days used for weekly hours and overtime. Existing shifts stay where they are.
         </p>
       </div>
       <button onClick={save} disabled={!changed || !name.trim()}>Save business settings</button>
@@ -209,7 +221,7 @@ interface MyAssignment {
 
 export function MyShiftsPage() {
   const [params, setParams] = useSearchParams();
-  const week = weekStartMonday(params.get('week') ?? currentMonday());
+  const week = weekStartOf(params.get('week') ?? currentWeekStart());
   const range = calendarWeekRange(week);
   const q = useQuery({
     queryKey: ['me', week],
@@ -224,7 +236,7 @@ export function MyShiftsPage() {
         <button className="secondary" onClick={() => setParams({ week: addDays(week, 7) })}>Next →</button>
         <a className="btn secondary" href={downloadUrl('/reports/export/ics', range)}>Add to calendar (ICS)</a>
       </div>
-      <p className="muted">Read-only. Contact your supervisor to change a shift. Times are America/Chicago.</p>
+      <p className="muted">Read-only. Contact your supervisor to change a shift. Times are {getTz().replace(/_/g, ' ')}.</p>
       {list.length === 0 && <p>No shifts this week.</p>}
       <ul style={{ listStyle: 'none', padding: 0 }}>
         {list.map((a) => {

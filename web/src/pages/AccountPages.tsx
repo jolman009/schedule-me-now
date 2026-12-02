@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { appOrigin, getSupabase } from '../supabase';
+import { WeekStartSelect } from '../components/WeekStartSelect';
 import type { User } from '../types';
 
 export const MIN_PASSWORD = 10;
@@ -423,6 +424,7 @@ export function OnboardingPage() {
   const [businessName, setBusinessName] = useState('');
   const [yourName, setYourName] = useState('');
   const [timezone, setTimezone] = useState(browserZone || 'America/Chicago');
+  const [weekStartsOn, setWeekStartsOn] = useState(7); // Sunday, the usual US calendar week
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -431,7 +433,7 @@ export function OnboardingPage() {
     setBusy(true);
     setError('');
     try {
-      const r = await api<{ user: User }>('/auth/onboarding', { method: 'POST', json: { businessName, yourName, timezone } });
+      const r = await api<{ user: User }>('/auth/onboarding', { method: 'POST', json: { businessName, yourName, timezone, weekStartsOn } });
       setUser(r.user);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Please try again.');
@@ -459,6 +461,10 @@ export function OnboardingPage() {
               {allZones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
             </optgroup>
           </select>
+        </div>
+        <div className="field">
+          <label htmlFor="ob-week">Week starts on</label>
+          <WeekStartSelect id="ob-week" value={weekStartsOn} onChange={setWeekStartsOn} />
         </div>
         {error && <p className="issue error" role="alert">{error}</p>}
         <div className="row">

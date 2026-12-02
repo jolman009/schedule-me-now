@@ -4,7 +4,7 @@ import { analyzeEarlyStarts } from '@shift/core';
 import { HttpError, ah, config, findAppUser, prisma, requireAuth, requireIdentity, type Role } from '../infra';
 import { createBusiness, loadAssignments, toTimes } from '../schedule';
 import { getAuthAdmin, supabaseConfig } from '../supabase';
-import { timezoneSchema } from './admin';
+import { timezoneSchema, weekStartsOnSchema } from './admin';
 
 /**
  * Sign-up, sign-in, email verification and password resets happen in the browser
@@ -64,6 +64,7 @@ authRouter.get(
         organizationId: u.organizationId,
         organizationName: u.organization.name,
         tz: u.organization.timezone,
+        weekStartsOn: u.organization.weekStartsOn,
       },
     });
   }),
@@ -80,6 +81,7 @@ authRouter.post(
         businessName: z.string().trim().min(1, 'Enter your business name').max(100),
         yourName: z.string().trim().min(1, 'Enter your name').max(100),
         timezone: timezoneSchema,
+        weekStartsOn: weekStartsOnSchema.default(1),
       })
       .parse(req.body);
     if (!identity.email) throw new HttpError(400, 'Your account has no email address');
@@ -92,6 +94,7 @@ authRouter.post(
     const { org, owner } = await createBusiness({
       name: body.businessName,
       timezone: body.timezone,
+      weekStartsOn: body.weekStartsOn,
       owner: { authUserId: identity.sub, email: identity.email, name: body.yourName },
     });
     res.status(201).json({
@@ -105,6 +108,7 @@ authRouter.post(
         organizationId: org.id,
         organizationName: org.name,
         tz: org.timezone,
+        weekStartsOn: org.weekStartsOn,
       },
     });
   }),

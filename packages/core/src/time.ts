@@ -67,11 +67,22 @@ export function localDateOf(d: Date | number, tz = SITE_TZ): string {
   return toLocal(d, tz).toISODate()!;
 }
 
-/** ISO date of the Monday that starts the local calendar week containing `d`. */
-export function weekStartMonday(d: Date | number | string, tz = SITE_TZ): string {
+/** ISO weekday a business's week starts on: 1 = Monday … 7 = Sunday. */
+export type WeekStartDay = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/**
+ * ISO date of the first day of the local week containing `d`, for a week that starts
+ * on `startsOn` (ISO weekday: 1 = Monday, 7 = Sunday).
+ */
+export function weekStartOf(d: Date | number | string, tz = SITE_TZ, startsOn: number = 1): string {
   const dt =
     typeof d === 'string' ? DateTime.fromISO(d, { zone: tz }) : toLocal(d, tz);
-  return dt.startOf('day').minus({ days: dt.weekday - 1 }).toISODate()!;
+  return dt.startOf('day').minus({ days: (dt.weekday - startsOn + 7) % 7 }).toISODate()!;
+}
+
+/** ISO date of the Monday that starts the local calendar week containing `d`. */
+export function weekStartMonday(d: Date | number | string, tz = SITE_TZ): string {
+  return weekStartOf(d, tz, 1);
 }
 
 export function addDays(localDate: string, days: number, tz = SITE_TZ): string {
