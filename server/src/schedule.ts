@@ -283,7 +283,7 @@ export async function createBusiness(params: {
   owner: { authUserId: string; email: string; name: string };
 }) {
   return prisma.$transaction(async (tx) => {
-    const org = await tx.organization.create({ data: { name: params.name, timezone: params.timezone, weekStartsOn: params.weekStartsOn ?? 1 } });
+    const org = await tx.organization.create({ data: { name: params.name, timezone: params.timezone, weekStartsOn: params.weekStartsOn ?? 7 } });
     const owner = await tx.user.create({
       data: {
         organizationId: org.id,

@@ -81,7 +81,7 @@ authRouter.post(
         businessName: z.string().trim().min(1, 'Enter your business name').max(100),
         yourName: z.string().trim().min(1, 'Enter your name').max(100),
         timezone: timezoneSchema,
-        weekStartsOn: weekStartsOnSchema.default(1),
+        weekStartsOn: weekStartsOnSchema.default(7), // Sunday unless the owner picks another day
       })
       .parse(req.body);
     if (!identity.email) throw new HttpError(400, 'Your account has no email address');

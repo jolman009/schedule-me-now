@@ -25,7 +25,8 @@ beforeAll(async () => {
   const created = await request(app)
     .post('/api/auth/onboarding')
     .set(as(rival))
-    .send({ businessName: 'Rival Cafe', yourName: 'Rae Rival', timezone: 'America/New_York' });
+    // Weeks start on Monday here so the Monday-based week below is valid (the default is Sunday).
+    .send({ businessName: 'Rival Cafe', yourName: 'Rae Rival', timezone: 'America/New_York', weekStartsOn: 1 });
   expect(created.status).toBe(201);
 
   const worker = await prisma.worker.findFirstOrThrow({ where: { organizationId: 'org_demo', name: 'Hank Miller' }, include: { timeOff: true } });

@@ -6,6 +6,8 @@ import { api } from '../api';
 import type { ChainProblem, Position, Template } from '../types';
 import { getWeekStart, hours, weekdayOrder } from '../time';
 import { errorText, useUi } from '../components/ui';
+import { WeekStartSelect } from '../components/WeekStartSelect';
+import { useAuth } from '../auth';
 
 interface Res {
   templates: Template[];
@@ -137,16 +139,49 @@ function PositionsCard({ positions, onAdd, onUpdate }: { positions: Position[]; 
   );
 }
 
-const emptyDraft = { name: '', days: [1] as number[], startTime: '09:00', durationMinutes: 480, earlyStartAllowed: false, positionId: '' as string, headcount: 1, breakMinutes: 0 };
+const emptyDraft = { name: '', days: [] as number[], startTime: '09:00', durationMinutes: 480, earlyStartAllowed: false, positionId: '' as string, headcount: 1, breakMinutes: 0 };
 
 /** Position of an ISO weekday in the business's week (0 = first day). */
 const dayIndex = (isoDay: number) => (isoDay - getWeekStart() + 7) % 7;
+
+/**
+ * Which day the business's week starts on (Sunday by default). Same setting as on the
+ * Rules page; it orders the days here and is the first column of the schedule.
+ */
+function WeekStartPicker() {
+  const { user, refreshMe } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useUi();
+  const [saving, setSaving] = useState(false);
+  const change = async (weekStartsOn: number) => {
+    setSaving(true);
+    try {
+      await api('/admin/business', { method: 'PUT', json: { weekStartsOn } });
+      await refreshMe(); // the week start is used everywhere in the app
+      await qc.invalidateQueries();
+      toast('success', `Weeks now start on ${WEEKDAY_NAMES[weekStartsOn]}`);
+    } catch (e) {
+      toast('error', errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="row" style={{ marginBottom: 12 }}>
+      <label htmlFor="tpl-week" style={{ fontWeight: 600 }}>Week starts on</label>
+      <span style={{ width: 160 }}>
+        <WeekStartSelect id="tpl-week" value={user?.weekStartsOn ?? getWeekStart()} onChange={(d) => !saving && change(d)} />
+      </span>
+      <span className="muted" style={{ fontSize: '0.9rem' }}>Existing shifts stay where they are.</span>
+    </div>
+  );
+}
 
 export function TemplatesPage() {
   const q = useQuery({ queryKey: ['templates'], queryFn: () => api<Res>('/templates') });
   const qc = useQueryClient();
   const { toast } = useUi();
-  const [draft, setDraft] = useState(emptyDraft);
+  const [draft, setDraft] = useState(() => ({ ...emptyDraft, days: [getWeekStart()] }));
 
   const call = async (path: string, method: string, json: unknown, okMessage: (r: Res) => string, alwaysOk = false) => {
     try {
@@ -179,6 +214,8 @@ export function TemplatesPage() {
         Templates define each week's shifts. A shift belongs to the day it starts on. Durations are wall-clock: a 12h shift from 8pm always ends at 8am,
         even on daylight-saving nights (real time: 11h or 13h). Changes apply when you generate new weeks.
       </p>
+
+      <WeekStartPicker />
 
       {data && <CoverageHoursCard value={data.coverageHours} onSave={(h) => call('/templates/coverage-hours', 'PUT', h, (r) => (r.chain.ok ? 'Coverage hours saved' : 'Coverage hours saved: some open hours have no template'))} />}
 

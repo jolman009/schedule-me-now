@@ -13,10 +13,10 @@ export function setBusinessTz(tz: string) {
 }
 
 /** ISO weekday the business's week starts on (1 = Monday … 7 = Sunday). Set after sign-in. */
-let businessWeekStart = 1;
+let businessWeekStart = 7;
 export const getWeekStart = () => businessWeekStart;
 export function setBusinessWeekStart(day: number | undefined) {
-  businessWeekStart = day && day >= 1 && day <= 7 ? day : 1;
+  businessWeekStart = day && day >= 1 && day <= 7 ? day : 7;
 }
 /** ISO weekdays (1–7) in the business's week order, e.g. [7, 1, 2, 3, 4, 5, 6] for Sunday weeks. */
 export const weekdayOrder = () => Array.from({ length: 7 }, (_, i) => ((businessWeekStart - 1 + i) % 7) + 1);

@@ -110,7 +110,7 @@ function BusinessSettings() {
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [timezone, setTimezone] = useState('');
-  const [weekStartsOn, setWeekStartsOn] = useState(1);
+  const [weekStartsOn, setWeekStartsOn] = useState(7);
   useEffect(() => {
     if (q.data) {
       setName(q.data.name);

@@ -88,3 +88,22 @@ describe('week starts on Sunday', () => {
     expect((await prisma.organization.findUniqueOrThrow({ where: { id: 'org_demo' } })).weekStartsOn).toBe(1);
   });
 });
+
+describe('Sunday is the default', () => {
+  it('a new business that does not choose a day gets Sunday weeks, and can switch with just the week start', async () => {
+    fakeAdmin.addUser('default-owner', 'owner@default-week.example', true);
+    const tok = await tokenFor('default-owner', 'owner@default-week.example');
+    const res = await request(app)
+      .post('/api/auth/onboarding')
+      .set(as(tok))
+      .send({ businessName: 'Default Week Shop', yourName: 'Dee', timezone: 'America/Chicago' });
+    expect(res.status).toBe(201);
+    expect(res.body.user.weekStartsOn).toBe(7);
+
+    // The Templates page picker sends only the week start.
+    const changed = await request(app).put('/api/admin/business').set(as(tok)).send({ weekStartsOn: 1 });
+    expect(changed.status).toBe(200);
+    expect(changed.body).toMatchObject({ name: 'Default Week Shop', weekStartsOn: 1 });
+    expect((await request(app).get('/api/auth/me').set(as(tok))).body.user.weekStartsOn).toBe(1);
+  });
+});
