@@ -71,7 +71,8 @@ async function main() {
   // Deleting the businesses removes everything that belongs to them (cascade).
   await prisma.organization.deleteMany();
 
-  const org = await prisma.organization.create({ data: { id: DEMO_ORG_ID, name: 'Demo Business', timezone: tz } });
+  // The demo keeps Monday weeks (the tests are built around them); real businesses default to Sunday.
+  const org = await prisma.organization.create({ data: { id: DEMO_ORG_ID, name: 'Demo Business', timezone: tz, weekStartsOn: 1 } });
   const organizationId = org.id;
   await prisma.setting.create({ data: { organizationId, key: 'rules', value: JSON.stringify(DEFAULT_RULES) } });
 
