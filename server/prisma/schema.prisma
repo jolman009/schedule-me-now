@@ -13,23 +13,56 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+/// A business using the app. Every other record belongs to exactly one organization.
+model Organization {
+  id            String          @id @default(cuid())
+  name          String
+  /// IANA time zone the business's schedule is shown in, e.g. "America/Chicago"
+  timezone      String          @default("America/Chicago")
+  /// ISO weekday the schedule week starts on: 1 = Monday … 7 = Sunday
+  weekStartsOn  Int             @default(1)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  users         User[]
+  workers       Worker[]
+  templates     ShiftTemplate[]
+  shifts        Shift[]
+  assignments   Assignment[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  settings      Setting[]
+  positions     Position[]
+}
+
+/// A person who can sign in. Sign-in itself is handled by Supabase Auth;
+/// authUserId links this row to the Supabase user (auth.users.id).
 model User {
-  id                 String     @id @default(cuid())
-  email              String     @unique
+  id                 String       @id @default(cuid())
+  organizationId     String
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Supabase Auth user id. Null for a pre-Supabase account until its owner signs in with the same (verified) email.
+  authUserId         String?      @unique
+  email              String       @unique
   name               String
-  passwordHash       String
-  role               String     @default("WORKER") // SUPERVISOR | WORKER
-  workerId           String?    @unique
-  worker             Worker?    @relation(fields: [workerId], references: [id], onDelete: SetNull)
-  /// true = must choose a new password before using the app (first sign-in, or after a reset)
-  mustChangePassword Boolean    @default(true)
+  role               String       @default("WORKER") // SUPERVISOR (admin) | WORKER
+  /// The person who created the business. Can't be removed by other admins.
+  isOwner            Boolean      @default(false)
+  workerId           String?      @unique
+  worker             Worker?      @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  /// Legacy (pre-Supabase) sign-in fields. Unused; kept until the switch-over is confirmed, then dropped.
+  passwordHash       String?
+  mustChangePassword Boolean      @default(false)
   passwordChangedAt  DateTime?
-  createdAt          DateTime   @default(now())
+  createdAt          DateTime     @default(now())
   auditLogs          AuditLog[]
+
+  @@index([organizationId])
 }
 
 model Worker {
   id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name           String
   phone          String         @default("")
   email          String         @default("")
@@ -43,6 +76,8 @@ model Worker {
   assignments    Assignment[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
+
+  @@index([organizationId])
 }
 
 /// Weekly recurring availability window, local wall time. No rows = always available.
@@ -66,109 +101,130 @@ model TimeOff {
 
 /// Configurable shift definition. A shift belongs to the day it STARTS on.
 model ShiftTemplate {
-  id                   String    @id @default(cuid())
+  id                   String       @id @default(cuid())
+  organizationId       String
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                 String
   dayOfWeek            Int // ISO 1=Mon … 7=Sun
   startTime            String // "HH:mm" local wall time
   durationMinutes      Int // nominal wall-clock minutes; real elapsed is computed (DST)
-  crossesMidnight      Boolean   @default(false)
-  earlyStartAllowed    Boolean   @default(false)
-  maxEarlyStartMinutes Int       @default(240)
-  active               Boolean   @default(true)
+  crossesMidnight      Boolean      @default(false)
+  earlyStartAllowed    Boolean      @default(false)
+  maxEarlyStartMinutes Int          @default(240)
+  active               Boolean      @default(true)
   /// Optional role the shift is for (e.g. Cashier).
   positionId           String?
-  position             Position? @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  position             Position?    @relation(fields: [positionId], references: [id], onDelete: SetNull)
   /// How many people the shift needs.
-  headcount            Int       @default(1)
+  headcount            Int          @default(1)
   /// Unpaid break: deducted from paid hours, not from coverage.
-  breakMinutes         Int       @default(0)
+  breakMinutes         Int          @default(0)
   shifts               Shift[]
-  updatedAt            DateTime  @updatedAt
+  updatedAt            DateTime     @updatedAt
+
+  @@index([organizationId])
 }
 
-/// A role/position a shift can be for. Optional: a business with none sees no change.
+/// A role/position a shift can be for (per business). Optional: a business with none sees no change.
 model Position {
-  id        String          @id @default(cuid())
-  name      String          @unique
-  color     String          @default("#cbd5e1")
-  active    Boolean         @default(true)
-  templates ShiftTemplate[]
-  shifts    Shift[]
-  createdAt DateTime        @default(now())
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  color          String          @default("#cbd5e1")
+  active         Boolean         @default(true)
+  templates      ShiftTemplate[]
+  shifts         Shift[]
+  createdAt      DateTime        @default(now())
+
+  @@unique([organizationId, name])
 }
 
 /// A concrete shift instance materialized from a template for a specific week.
 model Shift {
-  id           String         @id @default(cuid())
-  templateId   String?
-  template     ShiftTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  name         String
-  weekStart    String // local Monday (YYYY-MM-DD) of the schedule week
-  localDate    String // local date the shift starts on (the day it belongs to)
-  startUtc     DateTime
-  endUtc       DateTime
-  notes        String         @default("")
-  positionId   String?
-  position     Position?      @relation(fields: [positionId], references: [id], onDelete: SetNull)
-  headcount    Int            @default(1)
-  breakMinutes Int            @default(0)
-  assignments  Assignment[]
-  createdAt    DateTime       @default(now())
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  templateId     String?
+  template       ShiftTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  name           String
+  weekStart      String // first day (YYYY-MM-DD) of the schedule week the shift was created in
+  localDate      String // local date the shift starts on (the day it belongs to)
+  startUtc       DateTime
+  endUtc         DateTime
+  notes          String         @default("")
+  positionId     String?
+  position       Position?      @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  headcount      Int            @default(1)
+  breakMinutes   Int            @default(0)
+  assignments    Assignment[]
+  createdAt      DateTime       @default(now())
 
-  @@index([startUtc])
-  @@index([weekStart])
+  @@index([organizationId, startUtc])
+  @@index([organizationId, weekStart])
 }
 
 model Assignment {
-  id               String    @id @default(cuid())
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   shiftId          String
-  shift            Shift     @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  shift            Shift        @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   workerId         String
-  worker           Worker    @relation(fields: [workerId], references: [id], onDelete: Cascade)
-  status           String    @default("ASSIGNED") // ASSIGNED | CALLED_OUT
+  worker           Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  status           String       @default("ASSIGNED") // ASSIGNED | CALLED_OUT
   actualStartUtc   DateTime?
   actualEndUtc     DateTime?
-  earlyStartReason String    @default("")
-  calloutReason    String    @default("")
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  earlyStartReason String       @default("")
+  calloutReason    String       @default("")
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
 
+  @@index([organizationId])
   @@index([workerId])
   @@index([shiftId])
 }
 
 model AuditLog {
-  id         String   @id @default(cuid())
-  userId     String?
-  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  userEmail  String
-  action     String // e.g. assignment.create, shift.delete
-  entityType String
-  entityId   String
-  summary    String
-  before     String? // JSON
-  after      String? // JSON
-  createdAt  DateTime @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userEmail      String
+  action         String // e.g. assignment.create, shift.delete
+  entityType     String
+  entityId       String
+  summary        String
+  before         String? // JSON
+  after          String? // JSON
+  createdAt      DateTime     @default(now())
 
-  @@index([createdAt])
+  @@index([organizationId, createdAt])
 }
 
 /// Stubbed outbound email/SMS (logged, not sent).
 model Notification {
-  id        String   @id @default(cuid())
-  channel   String // EMAIL | SMS
-  recipient String
-  subject   String
-  body      String
-  kind      String // ASSIGNED | CHANGED | OPEN | CALLOUT
-  status    String   @default("STUBBED")
-  shiftId   String?
-  createdAt DateTime @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  channel        String // EMAIL | SMS
+  recipient      String
+  subject        String
+  body           String
+  kind           String // ASSIGNED | CHANGED | OPEN | CALLOUT
+  status         String       @default("STUBBED")
+  shiftId        String?
+  createdAt      DateTime     @default(now())
 
-  @@index([createdAt])
+  @@index([organizationId, createdAt])
 }
 
 model Setting {
-  key   String @id
-  value String // JSON
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  key            String
+  value          String // JSON
+
+  @@id([organizationId, key])
 }

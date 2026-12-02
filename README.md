@@ -1,17 +1,21 @@
 # schedule-me-now — 24/7 Shift Scheduler
 
-A shift-scheduling web app for a site that must **never be unattended**. It shows every minute of the week, flags any gap with exact start and end times, and treats early arrivals for overnight shifts as planned handoff overlap. It records the hours for pay review but never counts them as a conflict.
+A shift-scheduling web app for small businesses whose site must **never be unattended**. Anyone can sign up, verify their email, and set up their business; each business has its own staff, schedule, rules and time zone, kept completely separate from every other business.
+
+It It shows every minute of the week, flags any gap with exact start and end times, and treats early arrivals for overnight shifts as planned handoff overlap. It records the hours for pay review but never counts them as a conflict.
 
 - **Stack:** React + TypeScript (Vite) · Node/Express · Prisma + PostgreSQL (Docker locally, Supabase in production) · deployed to Vercel by GitHub Actions
-- **Time zone:** the site runs on `America/Chicago`. All times are stored in UTC and shown in Chicago time.
-- **Tests:** 34 unit tests for the core time and coverage logic, plus 10 API and security tests
+- **Sign-in:** Supabase Auth (email + password, email verification, password resets and invitations by email)
+- **Time zone:** each business chooses one (default `America/Chicago`). All times are stored in UTC and shown in the business's time zone.
+- **Tests:** 34 unit tests for the core time and coverage logic, plus 55 API, security and business-isolation tests
+- **What's next:** see [ROADMAP.md](ROADMAP.md) (custom shift blocks and opening hours come next)
 
 ---
 
 ## 1. Architecture
 
 ```
-┌────────────────────────┐      /api (JSON, JWT)      ┌──────────────────────────┐
+┌────────────────────────┐      /api (JSON, token)    ┌──────────────────────────┐
 │  web/  React + Vite    │  ───────────────────────▶  │  server/  Express        │
 │  week / month views,   │                            │  routes → schedule.ts    │
 │  drag & drop, dialogs  │                            │  auth, audit, notify     │
@@ -31,6 +35,8 @@ A shift-scheduling web app for a site that must **never be unattended**. It show
                                                                   │
                                                        Prisma ────┘──▶ PostgreSQL (Supabase)
 ```
+
+Sign-up, sign-in, email verification and password resets run in the browser against **Supabase Auth**. The browser sends its Supabase access token with every API call; the server verifies it against Supabase's public signing keys, then looks the person up in its own `User` table to find their business and role. Every database query is filtered by that business (`organizationId`), so one business can never read or change another's data — `server/test/tenancy.test.ts` tries.
 
 The **midnight-crossing and coverage logic lives only in `packages/core`**. The server and the browser both import it, so the gap shown in the UI comes from the same code the tests check.
 
@@ -107,24 +113,29 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `packages/core/test/*.test.ts` | Required tests: 168h chain, no Sun/Mon 12am shift, removing shifts, early start, DST, weekday/weekend changeovers |
 | `server/prisma/schema.prisma` | Database schema |
 | `server/prisma/seed.ts` | 8 workers, 2 weeks, 1 intentional gap, 1 early start |
-| `server/src/infra.ts` | Config, Prisma client, JWT auth and roles, errors, audit log |
+| `server/src/infra.ts` | Config, Prisma client, sign-in checks and roles, errors, audit log |
+| `server/src/supabase.ts` | Verifies Supabase access tokens; invitations, reset emails and sign-in removal via Supabase's admin API |
 | `server/src/schedule.ts` | Maps database rows to core types; coverage; gap guard; week generation |
 | `server/src/notify.ts` | **Stubbed** email/SMS (saved to the DB and printed to the console) |
 | `server/src/routes/*.ts` | REST API (auth, workers, templates, schedule, reports and exports, admin) |
-| `server/test/api.test.ts` | API integration tests (separate `shifts_test` database) |
+| `server/test/*.test.ts` | API integration tests (separate `shifts_test` database), including `tenancy.test.ts` (one business can't touch another's data) and `onboarding.test.ts` (sign-up, invitations) |
 | `server/test/security.test.ts` | Fails if any table is left readable through Supabase's public API |
 | `server/prisma/migrations/` | Database migrations, applied to Supabase on every deploy |
 | `.github/workflows/deploy.yml` | CI/CD: test → migrate Supabase → deploy to Vercel |
 | `Dockerfile` | The container Vercel builds and runs (`vercel.json` sets the Container preset) |
 | `server/build.mjs` | Compiles the server to `server/dist/index.js` so production starts with plain `node` (about twice as fast as compiling TypeScript at startup) |
-| `web/src/pages/*.tsx` | Schedule, Workers, Templates, Reports, Activity (audit + notifications), Rules, My shifts, Login |
+| `web/src/pages/*.tsx` | Schedule, Workers, Templates, Reports, Activity (audit + notifications), Settings, Admins, My shifts; `AccountPages.tsx` has the landing page, sign-in, sign-up, forgot/set password and "set up your business" |
 | `web/src/components/*.tsx` | WeekView, MonthView, ShiftDialog, Coverage timeline and GAP alerts, toasts and modal |
 
 ### API summary (all under `/api`; supervisor-only unless noted)
 
 | Method & path | Purpose |
 |---|---|
-| `POST /auth/login`, `GET /auth/me` | Sign in (any role) |
+| `GET /public-config` | Supabase URL and publishable key for the browser (public) |
+| `GET /auth/me`, `POST /auth/onboarding` | Who am I; create a business as its owner (any signed-in person) |
+| `GET/PUT /admin/business` | Business name and time zone |
+| `GET/POST/DELETE /admin/users…` | Invite, reset or remove admins (the owner can't be removed) |
+| `POST /workers/:id/invite`, `…/send-password-reset`, `DELETE /workers/:id/sign-in` | Worker sign-ins by email |
 | `GET /me/shifts?from&to` | Worker's own shifts, read-only (any role) |
 | `GET /shifts?from&to`, `GET /coverage?from&to` | Calendar data and the coverage engine |
 | `POST /weeks/:monday/generate` | Create a week's shifts from templates |
@@ -146,7 +157,7 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 npm test
 ```
 
-This runs both suites: `packages/core` (34 tests) and `server` (10 tests against a separate `shifts_test` Postgres database, so your dev data is never touched). Start the local database first (see below). In GitHub Actions the tests use a throwaway Postgres inside the runner.
+This runs both suites: `packages/core` (34 tests) and `server` (55 tests against a separate `shifts_test` Postgres database, so your dev data is never touched). Start the local database first (see below). In GitHub Actions the tests use a throwaway Postgres inside the runner.
 
 The required scenarios are in `packages/core/test/`:
 
@@ -164,7 +175,9 @@ The required scenarios are in `packages/core/test/`:
 
 ## 5. Run it locally
 
-You need Node.js 22+ and Docker (for a local PostgreSQL). Start the database:
+You need Node.js 22+, Docker (for a local PostgreSQL), and a Supabase project for sign-in. The free plan is fine; you can use your production project's Auth or create a second "dev" project. Your local data stays in the Docker database either way; only sign-ins live in Supabase.
+
+Start the database:
 
 ```bash
 docker compose up -d
@@ -176,59 +189,57 @@ The first time, create the test database too:
 docker compose exec db createdb -U postgres shifts_test
 ```
 
-Copy the environment file. Its defaults point at the Docker database, not Supabase:
+Copy the environment file, then fill in `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` from your Supabase project (Project Settings → API Keys):
 
 ```bash
 cp server/.env.example server/.env
 ```
 
-Install dependencies, create the tables (from `server/prisma/migrations`), and load the demo data:
+In Supabase → Authentication → URL Configuration, add `http://localhost:5173/**` to the **Redirect URLs**, so email links can come back to your computer.
+
+Install dependencies, create the tables (from `server/prisma/migrations`), and load the demo data. Put your own email in `SEED_OWNER_EMAIL` so you can open the demo business:
 
 ```bash
-npm run setup
+SEED_OWNER_EMAIL=you@example.com npm run setup
 ```
 
 ```bash
 npm run dev
 ```
 
-Then open http://localhost:5173. The API runs on port 4000, and Vite forwards `/api` to it.
+Then open http://localhost:5173, choose **Create an account**, and sign up with that email. After you click the link in the confirmation email, you're the owner of the **Demo Business**. Sign up with any other email to see a brand-new, empty business instead.
 
-**Logins** (password `password123` for all):
-- `supervisor@example.com` can edit everything.
-- `alice@example.com`, `ben@example.com`, … `hank@example.com` are workers with a read-only view of their own shifts.
+The tests don't need Supabase: they mint their own tokens and use a fake of Supabase's admin API.
 
-### Accounts and passwords
+### Accounts
 
-- **Change your password:** "Change password" in the header. Passwords need at least 10 characters; common ones (like `password123`) are refused.
-- **Forced change:** an account with a shared or temporary password must choose its own before it can do anything else. The server enforces this, not just the screen. Demo accounts seeded into a *remote* database (Supabase) start this way; a local seed keeps `password123` for convenience.
-- **Give a worker a login / reset a forgotten password:** Workers page → **Create login** or **Reset password**. You get a one-time temporary password (like `k7mq-3xtr-p9wd`) to give them in person; it's stored only as a hash, and they must change it at sign-in. Their sign-in name is the worker's email address.
-- **Admin accounts:** the **Admins** page (supervisors only) creates more admins, resets their passwords, or removes them. Use it to create your own admin account, sign in with it, then **remove the demo `supervisor@example.com` account**. You can't remove yourself, and there's always at least one admin.
-- **Sessions:** the server re-checks the account on every request, so removing an account, or changing or resetting its password, signs it out everywhere straight away.
-- **Locked out?** Create an admin, or reset one, from your computer. This never deletes anything:
-  ```bash
-  DATABASE_URL="<connection string>" npm run admin:create -w server -- --email you@example.com --name "Your Name"
-  ```
-  Add `--reset` instead of `--name` to give an existing admin a new temporary password.
-- Password changes, resets, and admin changes are recorded in the audit log (never the passwords themselves).
+- **Sign up:** anyone can create an account from the landing page. They must confirm their email, then name their business, enter their own name, and choose its time zone and the day its week starts on (Sunday by default). They become its **owner**.
+- **Business settings** (Settings page): name, time zone, and **week starts on**. The week start sets the calendar's first column, which days "Generate this week" creates, and the 7 days used for weekly hours, overtime and reports. Existing businesses keep Monday.
+- **Delete a shift:** click the shift, then **Delete shift**. If removing it would leave the site unattended, you get the GAP warning first.
+- **Workers:** add a worker with an email address, then Workers → **Sign-in… → Send invitation**. They get an email, choose a password, and see only their own shifts. The same dialog sends a password-reset email or removes their sign-in.
+- **Admins:** the **Admins** page invites more admins, sends reset emails, or removes them. The owner can't be removed, you can't remove yourself, and there's always at least one admin.
+- **Forgot password:** "Forgot password?" on the sign-in page sends a reset link. Signed-in people can use **Change password** in the header.
+- **Removing someone** deletes their Supabase sign-in and signs them out: the server checks the account on every request.
+- **Accounts from before email sign-in** (when the app had its own passwords) are kept. The first time that person signs up with the same email and confirms it, they're linked to their existing account and business.
+- Invitations, resets and admin changes are recorded in the audit log.
 
 ### Removing data
 
-- **All admins share one set of data** (one site, one schedule). Creating a new admin doesn't give you an empty copy.
-- **Start fresh** (bottom of the Admins page) removes every worker and their sign-ins, all shifts, assignments, time off and notifications, plus the demo `supervisor@example.com` account. It keeps admin accounts, shift templates, rules and the audit log. You must type `DELETE ALL DATA` to confirm. Use it once to clear the demo data before entering your real roster.
+- **Each business is separate.** A new sign-up gets its own empty business; nothing is shared.
+- **Start fresh** (bottom of the Admins page) removes every worker and their sign-ins, all shifts, assignments, time off and notifications, plus the demo `supervisor@example.com` account, **in your business only**. It keeps admin accounts, shift templates, rules and the audit log. You must type `DELETE ALL DATA` to confirm.
 - **Delete a worker** (Workers page → **Delete**) permanently removes the worker, their sign-in, availability, time off and every shift they worked, so their hours leave the reports. If their upcoming shifts would leave the site unattended, you get the GAP warning first. To keep someone's history, set them to **Inactive** instead (Edit → Status).
 
-The seed starts at the **current week**:
+The seed creates a **Demo Business** starting at the **current week**:
 - **This week** has one intentional **GAP** (Wednesday 4pm–12am is unfilled) and Ben's **early start** (his Tuesday 12am shift starts Monday 8pm).
 - **Next week** is fully staffed and shows **100% coverage**.
 
 To reset the demo data at any time:
 
 ```bash
-npm run db:seed -w server
+SEED_OWNER_EMAIL=you@example.com npm run db:seed -w server
 ```
 
-The seed **deletes all data**. It refuses to run against anything except a local database unless you add `SEED_CONFIRM=yes`.
+The seed **deletes all data, for every business**. It refuses to run against anything except a local database unless you add `SEED_CONFIRM=yes`. Never run it against a database with real businesses in it.
 
 ### Changing the database schema
 
@@ -268,7 +279,12 @@ The Supabase↔GitHub integration isn't needed: it runs Supabase's own migration
 
 **2. Vercel:**
 - Import the GitHub repo as a new project. Leave the build settings empty. `vercel.json` sets the **Container** framework preset, so Vercel builds the `Dockerfile` instead of treating the repo as a static site.
-- Settings → Environment Variables (Production): `DATABASE_URL` (the pooler string with the suffix), `JWT_SECRET` (make one with `openssl rand -base64 48`), and `SITE_TZ=America/Chicago`.
+- Settings → Environment Variables (Production):
+  - `DATABASE_URL`: the pooler string with the suffix
+  - `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`: from Supabase → Project Settings → API Keys
+  - `APP_URL`: your site's address, e.g. `https://schedule-me-now.vercel.app`
+  - `SITE_TZ=America/Chicago` (the default offered to new businesses)
+  - `JWT_SECRET` is no longer used; you can delete it.
 - Create a token under Account Settings → Tokens.
 - On your computer, in the project folder, run `npx vercel@65.8.0 link`. It creates `.vercel/project.json` containing `orgId` and `projectId`. That folder is git-ignored.
 
@@ -286,13 +302,13 @@ The deploy job uses a GitHub **environment** named `production`, which is create
 
 **4. First deploy:** push to `main`, or open the Actions tab → *Test and deploy* → **Run workflow**. Watch it in the Actions tab.
 
-**5. Demo data (optional, once):** the Supabase database starts empty, with no supervisor login. To load the demo data and logins into a **brand-new** Supabase database, run this from your computer with the Session pooler string:
+**5. Supabase Auth settings** (Supabase dashboard → Authentication):
+- **URL Configuration:** Site URL = your `APP_URL`; Redirect URLs = `https://<your site>/**` (and `http://localhost:5173/**` for local development).
+- **Sign In / Providers → Email:** keep **Confirm email** on.
+- **Emails → SMTP Settings:** turn on **custom SMTP** (for example Resend, Postmark or SendGrid, sending from your own domain). Supabase's built-in email only reaches members of your Supabase team and sends a handful per hour, so real customers won't get their confirmation emails without it.
+- **JWT Keys:** the newer asymmetric signing keys are recommended. If the project still uses the legacy shared secret, also set `SUPABASE_JWT_SECRET` in Vercel.
 
-```bash
-DATABASE_URL="<session pooler string>" SEED_CONFIRM=yes npm run db:seed -w server
-```
-
-Never run it once real data exists: it deletes everything.
+**6. Demo data:** don't seed production. Sign up on the live site instead; each new account gets its own empty business.
 
 ### Running the container elsewhere
 
@@ -303,10 +319,10 @@ docker build -t schedule-me-now .
 ```
 
 ```bash
-docker run -p 4000:4000 -e PORT=4000 -e DATABASE_URL=postgresql://… -e JWT_SECRET=… schedule-me-now
+docker run -p 4000:4000 -e PORT=4000 -e DATABASE_URL=postgresql://… -e SUPABASE_URL=… -e SUPABASE_PUBLISHABLE_KEY=… -e SUPABASE_SECRET_KEY=… -e APP_URL=… schedule-me-now
 ```
 
 **Before using this with real staff:**
 - Replace `deliver()` in `server/src/notify.ts` with a real email/SMS provider (for example SendGrid or Twilio).
-- Change the demo passwords.
-- Consider moving login tokens from `localStorage` to HTTP-only cookies.
+- Set up custom SMTP in Supabase (step 5), or sign-up emails won't arrive.
+- Add terms of service and a privacy policy, and consider CAPTCHA on sign-up (Supabase supports hCaptcha and Turnstile).

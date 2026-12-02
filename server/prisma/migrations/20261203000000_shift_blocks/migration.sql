@@ -1,16 +1,18 @@
--- Custom shift blocks: optional positions, headcount and unpaid breaks.
--- Additive only: existing templates/shifts get headcount 1 and no break,
--- so the original 24/7 site behaves exactly as before. Coverage hours live
--- in the "Setting" table (key "coverageHours"); no row means 24/7.
+-- Custom shift blocks: optional positions (per business), headcount and unpaid breaks.
+-- Additive only: existing templates/shifts get headcount 1 and no break, so
+-- existing businesses behave exactly as before. Coverage hours live in the
+-- per-business "Setting" table (key "coverageHours"); no row means 24/7.
 CREATE TABLE "Position" (
     "id" TEXT NOT NULL,
+    "organizationId" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "color" TEXT NOT NULL DEFAULT '#cbd5e1',
     "active" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Position_pkey" PRIMARY KEY ("id")
 );
-CREATE UNIQUE INDEX "Position_name_key" ON "Position"("name");
+CREATE UNIQUE INDEX "Position_organizationId_name_key" ON "Position"("organizationId", "name");
+ALTER TABLE "Position" ADD CONSTRAINT "Position_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 -- Like every table: RLS on with no policies, so Supabase's REST API can't read it (see init migration).
 ALTER TABLE "Position" ENABLE ROW LEVEL SECURITY;
 

@@ -1,0 +1,55 @@
+# Roadmap
+
+What's built, what's next, and why. Newest decisions at the top of each section.
+
+## Next: let each business define its own shift blocks
+
+**Today:** every new business gets the same weekly pattern, the 24/7 "8-8-8 on weekdays, 12-12 on weekends" blocks. An admin can already edit, add or turn off templates on the **Templates** page, but the app assumes the business is staffed around the clock: any uncovered minute is a GAP.
+
+**Goal:** a small business (a café open 7am–6pm, a shop closed on Sundays) can describe its own week and get alerts that match it.
+
+Planned work:
+
+1. **Opening hours (coverage hours).** Each business sets the hours it needs covered per weekday, for example Mon–Fri 7am–6pm, Sat 8am–2pm, closed Sunday. The coverage engine only reports GAPs inside those hours. 24/7 stays the default, so the current behaviour doesn't change for existing businesses.
+2. **Choose a starting pattern at sign-up:** "24/7 (three 8-hour shifts)", "24/7 (two 12-hour shifts)", "Day shifts only (opening hours)", or "Start empty".
+3. **A friendlier shift-block editor:** build a block once ("Opening, 6:30am–2pm") and tick the days it repeats, instead of one template per weekday. Show the week as a strip so overlaps and holes are visible while editing.
+4. **Staff per block:** how many people a block needs (for example 2 baristas at lunch). Coverage then means "enough people", not just "someone".
+5. **Later:** roles or positions (barista, cashier), so a block needs a particular role.
+
+### Research: how comparable apps handle shifts (first notes, to be checked)
+
+Popular small-business schedulers (When I Work, Homebase, 7shifts, Deputy, Sling) mostly share these ideas. Confirm each against their current help pages before designing:
+
+- **Shift templates.** Saved start/end times with a role, reused when building a week.
+- **Copy last week, or schedule templates.** Copy a past week, or save a whole week as a template.
+- **Open shifts.** Unassigned shifts that staff can claim, often with manager approval.
+- **Operating hours, or labor demand.** The business sets opening hours or forecast demand per hour; some apps suggest how many staff each hour needs.
+- **Roles or positions.** Shifts belong to a position; only qualified staff are suggested.
+- **Breaks.** Paid or unpaid breaks inside a shift, which affect hours and overtime.
+
+Schedule Me Now already covers copying a week (generate from templates), open shifts with ranked replacements, and gap alerts. Its biggest missing pieces for a small business are **opening hours** and **staff counts per block**, so those come first.
+
+## Before inviting real customers
+
+- [ ] **Custom SMTP in Supabase** (Resend, Postmark or SendGrid, sending from your own domain). The built-in email only reaches your own Supabase team.
+- [ ] **Terms of service and a privacy policy**, linked from the landing and sign-up pages.
+- [ ] **CAPTCHA on sign-up** (Supabase supports hCaptcha and Cloudflare Turnstile) once sign-ups are public.
+- [ ] **Real notifications.** Replace the stub in `server/src/notify.ts` with email or SMS, so staff hear about call-outs and swaps.
+- [ ] **Remove the legacy password columns** (`User.passwordHash`, `mustChangePassword`, `passwordChangedAt`) once every pre-Supabase account has linked.
+
+## Later ideas
+
+- **Billing** (for example Stripe subscriptions) if the app becomes a paid product: a free trial, then per-business plans.
+- **Staff self-service:** workers set their availability, request time off, and offer or pick up shifts from their phone.
+- **Mobile-friendly "My shifts"** and add-to-calendar subscription links.
+- **More than one location** per business.
+- **Delete my business** (owner only), with a final export.
+
+## Done
+
+- **Week start and shift delete (Dec 2026).** Each business picks the day its week starts on (Sunday by default for new sign-ups); a visible Delete shift button in the shift dialog.
+- **Multiple businesses (Dec 2026).** Supabase Auth sign-up with email verification, a landing page, "set up your business", invitations by email for workers and admins, password resets, a time zone per business, and full data isolation between businesses (with tests that try to cross it). Existing data became the first business, "My Business".
+- **Start fresh and worker delete.** Clear demo data from a business; permanently delete a worker.
+- **Admin accounts, change password, faster startup.**
+- **GitHub → Supabase → Vercel deploys** from GitHub Actions, with migrations before each deploy.
+- **Core scheduler:** DST-safe 24/7 templates, the coverage engine with GAP alerts, early starts as handoff overlap, validation, call-outs and swaps, reports, and PDF, CSV and ICS exports.

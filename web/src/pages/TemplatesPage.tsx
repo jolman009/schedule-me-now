@@ -4,7 +4,7 @@ import { COVERAGE_PRESETS, WEEKDAY_NAMES, formatHHMM, parseHHMM } from '@shift/c
 import type { CoverageHours } from '@shift/core';
 import { api } from '../api';
 import type { ChainProblem, Position, Template } from '../types';
-import { hours } from '../time';
+import { getWeekStart, hours, weekdayOrder } from '../time';
 import { errorText, useUi } from '../components/ui';
 
 interface Res {
@@ -71,7 +71,7 @@ function CoverageHoursCard({ value, onSave }: { value: CoverageHours; onSave: (h
       </div>
       {mode === 'custom' && (
         <div className="hours-grid">
-          {DAYS.map((d) => (
+          {weekdayOrder().map((d) => (
             <div key={d} style={{ display: 'contents' }}>
               <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                 <input type="checkbox" checked={rows[d].open} onChange={(e) => set(d, { open: e.target.checked })} />
@@ -138,6 +138,9 @@ function PositionsCard({ positions, onAdd, onUpdate }: { positions: Position[]; 
 }
 
 const emptyDraft = { name: '', days: [1] as number[], startTime: '09:00', durationMinutes: 480, earlyStartAllowed: false, positionId: '' as string, headcount: 1, breakMinutes: 0 };
+
+/** Position of an ISO weekday in the business's week (0 = first day). */
+const dayIndex = (isoDay: number) => (isoDay - getWeekStart() + 7) % 7;
 
 export function TemplatesPage() {
   const q = useQuery({ queryKey: ['templates'], queryFn: () => api<Res>('/templates') });
@@ -208,7 +211,9 @@ export function TemplatesPage() {
             </tr>
           </thead>
           <tbody>
-            {(data?.templates ?? []).map((t) => (
+            {[...(data?.templates ?? [])]
+              .sort((a, b) => dayIndex(a.dayOfWeek) - dayIndex(b.dayOfWeek) || a.startTime.localeCompare(b.startTime))
+              .map((t) => (
               <tr key={t.id} style={t.active ? {} : { opacity: 0.6 }}>
                 <td>
                   {positionName(t.positionId) && <span className="position-dot" style={{ background: positionName(t.positionId)!.color }} aria-hidden="true" />}
@@ -258,7 +263,7 @@ export function TemplatesPage() {
       <p className="muted" style={{ marginTop: 0 }}>Pick several days to create the same block on each (e.g. Mon–Fri 9:00 for 8 hours).</p>
       <div className="row" style={{ marginBottom: 8 }}>
         <span className="day-checks" role="group" aria-label="Days">
-          {DAYS.map((d) => (
+          {weekdayOrder().map((d) => (
             <label key={d}>
               <input
                 type="checkbox"

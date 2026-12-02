@@ -3,6 +3,7 @@ import request from 'supertest';
 import { execSync } from 'node:child_process';
 import { localWallToUtc } from '@shift/core';
 import { createApp } from '../src/app';
+import { demoToken, fakeAdmin, tokenFor } from './auth-helpers';
 
 /**
  * A business open Mon–Fri 9–5 instead of 24/7. Uses the week of Mon 2031-03-03
@@ -24,7 +25,7 @@ const workerId = async (name: string) =>
   (await request(app).get('/api/workers').set(as())).body.find((w: { name: string }) => w.name === name).id as string;
 
 beforeAll(async () => {
-  sup = (await request(app).post('/api/auth/login').send({ email: 'supervisor@example.com', password: 'password123' })).body.token;
+  sup = await demoToken('supervisor');
 });
 
 // This file changes templates and coverage hours; put the demo data back for the other test files.
@@ -162,6 +163,31 @@ describe('headcount', () => {
     const third = await request(app).post(`/api/shifts/${lunch.id}/assignments`).set(as()).send({ workerId: await workerId('Grace Patel') });
     expect(third.status).toBe(201);
     expect(third.body.warnings.map((w: { code: string }) => w.code)).toContain('OVERSTAFFED');
+  });
+});
+
+describe('per business', () => {
+  it("another business has its own coverage hours and can't see or use this one's positions", async () => {
+    fakeAdmin.addUser('blocks-rival-auth', 'owner@blocks-rival.example', true);
+    const rival = await tokenFor('blocks-rival-auth', 'owner@blocks-rival.example');
+    const r = { Authorization: `Bearer ${rival}` };
+    expect((await request(app).post('/api/auth/onboarding').set(r).send({ businessName: 'Blocks Rival', yourName: 'Rae', timezone: 'America/New_York' })).status).toBe(201);
+
+    const mine = (await request(app).get('/api/templates').set(as())).body;
+    expect(mine.coverageHours.mode).toBe('custom');
+    const cashier = mine.positions.find((p: { name: string }) => p.name === 'Cashier');
+
+    const theirs = (await request(app).get('/api/templates').set(r)).body;
+    expect(theirs.coverageHours).toEqual({ mode: '24/7' });
+    expect(theirs.positions).toEqual([]);
+    expect(theirs.chain).toEqual({ ok: true, problems: [] });
+
+    // Using or editing another business's position fails as if it didn't exist.
+    expect((await request(app).put(`/api/templates/positions/${cashier.id}`).set(r).send({ name: 'Stolen' })).status).toBe(404);
+    const t = theirs.templates[0];
+    expect((await request(app).put(`/api/templates/${t.id}`).set(r).send({ positionId: cashier.id })).status).toBe(400);
+    // The same position name is fine in a different business.
+    expect((await request(app).post('/api/templates/positions').set(r).send({ name: 'Cashier' })).status).toBe(201);
   });
 });
 

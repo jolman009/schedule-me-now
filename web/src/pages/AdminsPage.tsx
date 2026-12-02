@@ -3,15 +3,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { fmt } from '../time';
 import { Modal, errorText, useUi } from '../components/ui';
-import { TemporaryPasswordResult } from '../components/TemporaryPassword';
 
 interface Admin {
   id: string;
   name: string;
   email: string;
-  mustChangePassword: boolean;
+  isOwner: boolean;
+  /** false = an account from before email sign-in that its owner hasn't claimed yet */
+  hasSignIn: boolean;
   createdAt: string;
-  passwordChangedAt: string | null;
   isYou: boolean;
 }
 
@@ -31,7 +31,7 @@ export function AdminsPage() {
     <>
       <div className="toolbar">
         <h1 style={{ margin: 0, marginRight: 'auto' }}>Admins</h1>
-        <button onClick={() => setCreating(true)}>Create admin account</button>
+        <button onClick={() => setCreating(true)}>Invite an admin</button>
       </div>
       <p className="muted">
         Admins can edit the schedule, workers, templates and rules, and manage other admins. Workers sign in from the
@@ -42,7 +42,7 @@ export function AdminsPage() {
         <div className="issue warning" role="status" style={{ marginBottom: 12 }}>
           {me.email === DEMO_EMAIL ? (
             <>
-              You're signed in as the shared demo account. Create an admin account for yourself, sign in with it, then
+              You're signed in as the shared demo account. Invite yourself as an admin, accept the invitation from your email, then
               remove <strong>{DEMO_EMAIL}</strong> here.
             </>
           ) : (
@@ -58,7 +58,7 @@ export function AdminsPage() {
       <div className="table-wrap">
         <table>
           <thead>
-            <tr><th>Name</th><th>Email (sign-in)</th><th>Password</th><th>Created</th><th><span className="sr-only">Actions</span></th></tr>
+            <tr><th>Name</th><th>Email (sign-in)</th><th>Sign-in</th><th>Created</th><th><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
             {list.map((a) => (
@@ -69,10 +69,10 @@ export function AdminsPage() {
                 </td>
                 <td>{a.email}</td>
                 <td>
-                  {a.mustChangePassword ? (
-                    <span className="badge warn">Must set password</span>
+                  {a.hasSignIn ? (
+                    <span className="badge ok">Email sign-in</span>
                   ) : (
-                    <span className="badge ok">Has own password</span>
+                    <span className="badge warn" title="Signs in by creating an account or using Forgot password with this email">Not claimed yet</span>
                   )}
                 </td>
                 <td>{fmt(a.createdAt, 'LLL d, yyyy')}</td>
@@ -82,7 +82,11 @@ export function AdminsPage() {
                   ) : (
                     <div className="row">
                       <button className="small secondary" onClick={() => setResetting(a)}>Reset password</button>
-                      <button className="small danger" onClick={() => setRemoving(a)}>Remove</button>
+                      {a.isOwner ? (
+                        <span className="muted">Owner (can’t be removed)</span>
+                      ) : (
+                        <button className="small danger" onClick={() => setRemoving(a)}>Remove</button>
+                      )}
                     </div>
                   )}
                 </td>
@@ -107,15 +111,15 @@ function CreateAdminDialog({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ email: string; temporaryPassword: string } | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const r = await api<{ email: string; temporaryPassword: string }>('/admin/users', { method: 'POST', json: { name, email } });
-      setResult(r);
+      const r = await api<{ email: string }>('/admin/users', { method: 'POST', json: { name, email } });
+      setSentTo(r.email);
       qc.invalidateQueries({ queryKey: ['admins'] });
     } catch (err) {
       setError(errorText(err));
@@ -125,12 +129,18 @@ function CreateAdminDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal title="Create admin account" onClose={onClose}>
-      {result ? (
-        <TemporaryPasswordResult name={name} email={result.email} password={result.temporaryPassword} onDone={onClose} />
+    <Modal title="Invite an admin" onClose={onClose}>
+      {sentTo ? (
+        <>
+          <p>
+            Invitation sent to <strong>{sentTo}</strong>. They open the link, choose their own password, and get full admin
+            access to this business. The link is valid for 24 hours.
+          </p>
+          <button onClick={onClose}>Done</button>
+        </>
       ) : (
         <form onSubmit={submit}>
-          <p>The new admin gets a temporary password and must choose their own at first sign-in.</p>
+          <p>Admins can edit the schedule, workers, templates and settings, and manage other admins.</p>
           <div className="field">
             <label htmlFor="na-name">Name</label>
             <input id="na-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" style={{ width: '100%' }} required />
@@ -142,7 +152,7 @@ function CreateAdminDialog({ onClose }: { onClose: () => void }) {
           {error && <p className="issue error" role="alert">{error}</p>}
           <div className="row">
             <button type="submit" disabled={busy || !name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())}>
-              {busy ? 'Creating…' : 'Create admin'}
+              {busy ? 'Sending…' : 'Send invitation'}
             </button>
             <button type="button" className="secondary" onClick={onClose}>Cancel</button>
           </div>
@@ -153,15 +163,14 @@ function CreateAdminDialog({ onClose }: { onClose: () => void }) {
 }
 
 function ResetAdminDialog({ admin, onClose }: { admin: Admin; onClose: () => void }) {
-  const qc = useQueryClient();
   const { toast } = useUi();
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ email: string; temporaryPassword: string } | null>(null);
+  const [sent, setSent] = useState(false);
   const go = async () => {
     setBusy(true);
     try {
-      setResult(await api(`/admin/users/${admin.id}/temporary-password`, { method: 'POST' }));
-      qc.invalidateQueries({ queryKey: ['admins'] });
+      await api(`/admin/users/${admin.id}/send-password-reset`, { method: 'POST' });
+      setSent(true);
     } catch (e) {
       toast('error', errorText(e));
     } finally {
@@ -170,16 +179,16 @@ function ResetAdminDialog({ admin, onClose }: { admin: Admin; onClose: () => voi
   };
   return (
     <Modal title={`Reset password: ${admin.name}`} onClose={onClose}>
-      {result ? (
-        <TemporaryPasswordResult name={admin.name} email={result.email} password={result.temporaryPassword} onDone={onClose} />
+      {sent ? (
+        <>
+          <p>A password-reset link was emailed to <strong>{admin.email}</strong>.</p>
+          <button onClick={onClose}>Done</button>
+        </>
       ) : (
         <>
-          <p>
-            {admin.name}'s current password stops working immediately and they're signed out everywhere. They'll sign in
-            with a temporary password and choose a new one.
-          </p>
+          <p>We’ll email {admin.name} a link to choose a new password. Their current password keeps working until they do.</p>
           <div className="row">
-            <button onClick={go} disabled={busy}>{busy ? 'Working…' : 'Reset password'}</button>
+            <button onClick={go} disabled={busy}>{busy ? 'Sending…' : 'Send reset email'}</button>
             <button className="secondary" onClick={onClose}>Cancel</button>
           </div>
         </>

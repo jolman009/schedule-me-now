@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
-import { addDays, localWallToUtc, weekStartMonday } from '@shift/core';
+
 import { api, downloadUrl } from '../api';
 import type { Coverage, Shift, Worker, ChainProblem } from '../types';
-import { SITE_TZ, calendarWeekRange, currentMonday } from '../time';
+import { addDays, calendarWeekRange, currentWeekStart, localDay, localWallToUtc, weekStartOf } from '../time';
 import { WeekView } from '../components/WeekView';
 import { MonthView, monthGridRange } from '../components/MonthView';
 import { ShiftDialog } from '../components/ShiftDialog';
@@ -15,20 +15,20 @@ import { errorText, useUi } from '../components/ui';
 export function SchedulePage() {
   const [params, setParams] = useSearchParams();
   const view = params.get('view') === 'month' ? 'month' : 'week';
-  const monday = weekStartMonday(params.get('week') ?? currentMonday(), SITE_TZ);
-  const month = params.get('month') ?? DateTime.fromISO(monday, { zone: SITE_TZ }).startOf('month').toISODate()!;
+  const weekStart = weekStartOf(params.get('week') ?? currentWeekStart());
+  const month = params.get('month') ?? localDay(weekStart).startOf('month').toISODate()!;
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
   const { toast } = useUi();
   const qc = useQueryClient();
 
-  // Draw the calendar days (Mon 12am → next Mon 12am). Measure coverage from Mon 12am through
-  // NEXT Monday 8am, so every visible minute is checked AND a gap left by this week's Sunday
-  // 8pm shift is shown in full (Sun 8pm → Mon 8am), not clipped at midnight.
+  // Draw the calendar days (first day 12am → same day next week 12am). Measure coverage
+  // through 8am on the first day of NEXT week, so every visible minute is checked AND a gap
+  // left by the last day's overnight shift is shown in full, not clipped at midnight.
   const drawRange = useMemo(() => {
-    if (view === 'week') return calendarWeekRange(monday);
+    if (view === 'week') return calendarWeekRange(weekStart);
     const { start, end } = monthGridRange(month);
     return { from: localWallToUtc(start, 0).toISOString(), to: localWallToUtc(end, 0).toISOString() };
-  }, [view, monday, month]);
+  }, [view, weekStart, month]);
   const shifts = useQuery({
     queryKey: ['shifts', drawRange.from, drawRange.to],
     queryFn: () => api<Shift[]>(`/shifts?${new URLSearchParams(drawRange)}`),
@@ -37,12 +37,12 @@ export function SchedulePage() {
   // Month view only measures the weeks that have a generated schedule, so an
   // unscheduled past/future week doesn't show up as one giant "gap".
   const scheduledWeeks = useMemo(
-    () => [...new Set((shifts.data ?? []).map((s) => s.weekStart))].sort(),
+    () => [...new Set((shifts.data ?? []).map((s) => weekStartOf(s.localDate)))].sort(),
     [shifts.data],
   );
   const measureRange = useMemo(() => {
     if (view === 'week') {
-      return { from: drawRange.from, to: localWallToUtc(addDays(monday, 7), 8 * 60).toISOString() };
+      return { from: drawRange.from, to: localWallToUtc(addDays(weekStart, 7), 8 * 60).toISOString() };
     }
     const { start, end } = monthGridRange(month);
     const inGrid = scheduledWeeks.filter((w) => w >= start && w < end);
@@ -55,7 +55,7 @@ export function SchedulePage() {
       from: new Date(from).toISOString(),
       to: localWallToUtc(addDays(last, 7), 8 * 60).toISOString(),
     };
-  }, [view, monday, month, drawRange.from, scheduledWeeks, shifts.data]);
+  }, [view, weekStart, month, drawRange.from, scheduledWeeks, shifts.data]);
 
   const coverage = useQuery({
     queryKey: ['coverage', measureRange?.from, measureRange?.to],
@@ -65,13 +65,13 @@ export function SchedulePage() {
   const exportRange = measureRange ?? drawRange;
   const workers = useQuery({ queryKey: ['workers'], queryFn: () => api<Worker[]>('/workers') });
 
-  const go = (next: Record<string, string>) => setParams({ view, week: monday, ...next });
+  const go = (next: Record<string, string>) => setParams({ view, week: weekStart, ...next });
   const openShift = shifts.data?.find((s) => s.id === openShiftId) ?? null;
-  const weekHasShifts = (shifts.data ?? []).some((s) => s.weekStart === monday);
+  const weekHasShifts = (shifts.data ?? []).some((s) => weekStartOf(s.localDate) === weekStart);
 
   const generate = async () => {
     try {
-      const r = await api<{ created: number; chain: { ok: boolean; problems: ChainProblem[] } }>(`/weeks/${monday}/generate`, { method: 'POST' });
+      const r = await api<{ created: number; chain: { ok: boolean; problems: ChainProblem[] } }>(`/weeks/${weekStart}/generate`, { method: 'POST' });
       toast('success', `Created ${r.created} shifts from templates`);
       if (!r.chain.ok) r.chain.problems.filter((p) => (p.severity ?? 'error') === 'error').forEach((p) => toast('warning', `Templates: ${p.message}`));
       qc.invalidateQueries();
@@ -93,7 +93,7 @@ export function SchedulePage() {
 
   const title =
     view === 'week'
-      ? `Week of ${DateTime.fromISO(monday, { zone: SITE_TZ }).toFormat('LLL d, yyyy')}`
+      ? `Week of ${localDay(weekStart).toFormat('LLL d, yyyy')}`
       : DateTime.fromISO(month).toFormat('LLLL yyyy');
 
   return (
@@ -101,14 +101,14 @@ export function SchedulePage() {
       <div className="toolbar">
         <h1 style={{ margin: 0, marginRight: 'auto' }}>{title}</h1>
         <div className="segmented" role="group" aria-label="Calendar view">
-          <button aria-pressed={view === 'week'} onClick={() => setParams({ view: 'week', week: monday })}>Week</button>
-          <button aria-pressed={view === 'month'} onClick={() => setParams({ view: 'month', week: monday, month })}>Month</button>
+          <button aria-pressed={view === 'week'} onClick={() => setParams({ view: 'week', week: weekStart })}>Week</button>
+          <button aria-pressed={view === 'month'} onClick={() => setParams({ view: 'month', week: weekStart, month })}>Month</button>
         </div>
         {view === 'week' ? (
           <>
-            <button className="secondary" onClick={() => go({ week: addDays(monday, -7) })} aria-label="Previous week">← Prev</button>
-            <button className="secondary" onClick={() => go({ week: currentMonday() })}>This week</button>
-            <button className="secondary" onClick={() => go({ week: addDays(monday, 7) })} aria-label="Next week">Next →</button>
+            <button className="secondary" onClick={() => go({ week: addDays(weekStart, -7) })} aria-label="Previous week">← Prev</button>
+            <button className="secondary" onClick={() => go({ week: currentWeekStart() })}>This week</button>
+            <button className="secondary" onClick={() => go({ week: addDays(weekStart, 7) })} aria-label="Next week">Next →</button>
           </>
         ) : (
           <>
@@ -170,7 +170,7 @@ export function SchedulePage() {
             </div>
           </aside>
           <div style={{ minWidth: 0 }}>
-            <WeekView monday={monday} shifts={shifts.data ?? []} coverage={measureRange ? coverage.data : undefined} onOpenShift={(s) => setOpenShiftId(s.id)} onDropWorker={dropWorker} />
+            <WeekView weekStart={weekStart} shifts={shifts.data ?? []} coverage={measureRange ? coverage.data : undefined} onOpenShift={(s) => setOpenShiftId(s.id)} onDropWorker={dropWorker} />
           </div>
         </div>
       ) : (

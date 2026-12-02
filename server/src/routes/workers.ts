@@ -1,11 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
-import bcrypt from 'bcryptjs';
 import { effectiveInterval } from '@shift/core';
-import { guardGaps, loadWorkers, toTimes } from '../schedule';
+import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
+import { getWorker, guardGaps, loadWorkers, toTimes } from '../schedule';
 import { notifyOpenShift } from '../notify';
-import { temporaryPassword } from '../passwords';
+import { AuthAdminError, getAuthAdmin, supabaseConfig } from '../supabase';
 
 export const workersRouter = Router();
 workersRouter.use(requireAuth, requireSupervisor);
@@ -23,22 +22,35 @@ const workerSchema = z.object({
   availability: availabilitySchema.optional(),
 });
 
+/** Turn Supabase admin failures into clear HTTP errors. */
+export function authAdminHttpError(e: unknown): never {
+  if (e instanceof AuthAdminError) {
+    throw new HttpError(e.code === 'ALREADY_REGISTERED' ? 409 : e.code === 'NOT_CONFIGURED' ? 503 : 502, e.message, {
+      code: e.code,
+    });
+  }
+  throw e;
+}
+
 workersRouter.get(
   '/',
-  ah(async (_req, res) => {
-    res.json(await loadWorkers());
+  ah(async (req, res) => {
+    const workers = await loadWorkers(req.user!);
+    // The browser only needs to know whether a sign-in exists, not the Supabase id.
+    res.json(workers.map(({ user, ...w }) => ({ ...w, user: user ? { email: user.email } : null })));
   }),
 );
 
 workersRouter.post(
   '/',
   ah(async (req, res) => {
+    const org = req.user!;
     const { availability, ...data } = workerSchema.parse(req.body);
     const worker = await prisma.worker.create({
-      data: { ...data, availability: availability ? { create: availability } : undefined },
+      data: { ...data, organizationId: org.organizationId, availability: availability ? { create: availability } : undefined },
       include: { availability: true, timeOff: true },
     });
-    await audit(req.user, 'worker.create', 'Worker', worker.id, `Created worker ${worker.name}`, undefined, worker);
+    await audit(org, 'worker.create', 'Worker', worker.id, `Created worker ${worker.name}`, undefined, worker);
     res.status(201).json(worker);
   }),
 );
@@ -46,8 +58,8 @@ workersRouter.post(
 workersRouter.put(
   '/:id',
   ah(async (req, res) => {
-    const before = await prisma.worker.findUnique({ where: { id: req.params.id }, include: { availability: true } });
-    if (!before) throw new HttpError(404, 'Worker not found');
+    const org = req.user!;
+    const before = await getWorker(org, req.params.id);
     const { availability, ...data } = workerSchema.partial().parse(req.body);
     const worker = await prisma.$transaction(async (tx) => {
       if (availability) {
@@ -56,7 +68,8 @@ workersRouter.put(
       }
       return tx.worker.update({ where: { id: before.id }, data, include: { availability: true, timeOff: true } });
     });
-    await audit(req.user, 'worker.update', 'Worker', worker.id, `Updated worker ${worker.name}`, before, worker);
+    const { user: _u, ...beforeLog } = before;
+    await audit(org, 'worker.update', 'Worker', worker.id, `Updated worker ${worker.name}`, beforeLog, worker);
     res.json(worker);
   }),
 );
@@ -64,11 +77,11 @@ workersRouter.put(
 workersRouter.delete(
   '/:id',
   ah(async (req, res) => {
-    const before = await prisma.worker.findUnique({ where: { id: req.params.id } });
-    if (!before) throw new HttpError(404, 'Worker not found');
+    const org = req.user!;
+    const before = await getWorker(org, req.params.id);
     // Soft-delete: keep history and assignments for reports.
     await prisma.worker.update({ where: { id: before.id }, data: { active: false } });
-    await audit(req.user, 'worker.deactivate', 'Worker', before.id, `Deactivated worker ${before.name}`, before);
+    await audit(org, 'worker.deactivate', 'Worker', before.id, `Deactivated worker ${before.name}`);
     res.status(204).end();
   }),
 );
@@ -76,12 +89,14 @@ workersRouter.delete(
 workersRouter.post(
   '/:id/timeoff',
   ah(async (req, res) => {
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
     const body = z
       .object({ startUtc: z.coerce.date(), endUtc: z.coerce.date(), reason: z.string().max(200).default('') })
       .refine((v) => v.endUtc > v.startUtc, 'End must be after start')
       .parse(req.body);
-    const t = await prisma.timeOff.create({ data: { ...body, workerId: req.params.id } });
-    await audit(req.user, 'timeoff.create', 'TimeOff', t.id, `Added time off for worker ${req.params.id}`, undefined, t);
+    const t = await prisma.timeOff.create({ data: { ...body, workerId: worker.id } });
+    await audit(org, 'timeoff.create', 'TimeOff', t.id, `Added time off for ${worker.name}`, undefined, t);
     res.status(201).json(t);
   }),
 );
@@ -89,47 +104,80 @@ workersRouter.post(
 workersRouter.delete(
   '/:id/timeoff/:timeOffId',
   ah(async (req, res) => {
-    const t = await prisma.timeOff.delete({ where: { id: req.params.timeOffId } });
-    await audit(req.user, 'timeoff.delete', 'TimeOff', t.id, `Removed time off`, t);
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
+    const t = await prisma.timeOff.findFirst({ where: { id: req.params.timeOffId, workerId: worker.id } });
+    if (!t) throw new HttpError(404, 'Time off not found');
+    await prisma.timeOff.delete({ where: { id: t.id } });
+    await audit(org, 'timeoff.delete', 'TimeOff', t.id, `Removed time off for ${worker.name}`, t);
     res.status(204).end();
   }),
 );
 
 /**
- * Give a worker a login, or reset a forgotten password. Returns a temporary
- * password ONCE (it's stored only as a hash). The worker must change it at sign-in.
+ * Invite a worker to sign in: Supabase creates their account and emails a link
+ * where they choose their own password. They then see only their own shifts.
  */
 workersRouter.post(
-  '/:id/temporary-password',
+  '/:id/invite',
   ah(async (req, res) => {
-    const worker = await prisma.worker.findUnique({ where: { id: req.params.id }, include: { user: true } });
-    if (!worker) throw new HttpError(404, 'Worker not found');
-    const email = (worker.user?.email ?? worker.email).trim().toLowerCase();
-    if (!email) throw new HttpError(400, `Add an email address for ${worker.name} first — it's their sign-in name`);
-    if (!worker.user) {
-      const taken = await prisma.user.findUnique({ where: { email } });
-      if (taken) throw new HttpError(409, `${email} is already used by another login`);
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
+    if (worker.user) throw new HttpError(409, `${worker.name} already has a sign-in (${worker.user.email})`);
+    const email = worker.email.trim().toLowerCase();
+    if (!email) throw new HttpError(400, `Add an email address for ${worker.name} first — it's how they sign in`);
+    if (await prisma.user.findUnique({ where: { email } })) {
+      throw new HttpError(409, `${email} is already used by another sign-in`);
     }
-    const password = temporaryPassword();
-    const passwordHash = await bcrypt.hash(password, 10);
-    const user = worker.user
-      ? await prisma.user.update({ where: { id: worker.user.id }, data: { passwordHash, mustChangePassword: true, passwordChangedAt: new Date() } })
-      : await prisma.user.create({
-          data: { email, name: worker.name, role: 'WORKER', workerId: worker.id, passwordHash, mustChangePassword: true },
-        });
-    await audit(
-      req.user,
-      worker.user ? 'user.password_reset' : 'user.create',
-      'User',
-      user.id,
-      worker.user ? `Reset password for ${email}` : `Created login ${email} for ${worker.name}`,
-    );
-    res.json({ email, temporaryPassword: password, created: !worker.user });
+    const invited = await getAuthAdmin()
+      .inviteUser(email, `${supabaseConfig.appUrl}/accept-invite`)
+      .catch(authAdminHttpError);
+    const user = await prisma.user.create({
+      data: {
+        organizationId: org.organizationId,
+        authUserId: invited.id,
+        email,
+        name: worker.name,
+        role: 'WORKER',
+        workerId: worker.id,
+      },
+    });
+    await audit(org, 'user.invite', 'User', user.id, `Invited ${worker.name} (${email}) to sign in`);
+    res.status(201).json({ email, invited: true });
+  }),
+);
+
+/** Email a password-reset link (for a worker who forgot their password). */
+workersRouter.post(
+  '/:id/send-password-reset',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
+    if (!worker.user) throw new HttpError(400, `${worker.name} doesn't have a sign-in yet. Invite them first.`);
+    await getAuthAdmin()
+      .sendPasswordReset(worker.user.email, `${supabaseConfig.appUrl}/reset-password`)
+      .catch(authAdminHttpError);
+    await audit(org, 'user.password_reset', 'User', worker.user.id, `Sent a password-reset email to ${worker.user.email}`);
+    res.json({ email: worker.user.email, sent: true });
+  }),
+);
+
+/** Remove a worker's sign-in but keep the worker (they stay on the schedule). */
+workersRouter.delete(
+  '/:id/sign-in',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
+    if (!worker.user) throw new HttpError(404, `${worker.name} has no sign-in`);
+    if (worker.user.authUserId) await getAuthAdmin().deleteUser(worker.user.authUserId).catch(authAdminHttpError);
+    await prisma.user.delete({ where: { id: worker.user.id } });
+    await audit(org, 'user.delete', 'User', worker.user.id, `Removed the sign-in for ${worker.name} (${worker.user.email})`);
+    res.status(204).end();
   }),
 );
 
 /**
- * Permanently delete a worker: their login, availability, time off and every
+ * Permanently delete a worker: their sign-in, availability, time off and every
  * shift assignment (past and future). Use "Inactive" instead to keep history.
  * Upcoming shifts they were on become OPEN, so this goes through the gap check:
  * 409 with the exact gaps unless re-sent with ?force=true (or blocked by policy).
@@ -137,29 +185,31 @@ workersRouter.post(
 workersRouter.delete(
   '/:id/permanent',
   ah(async (req, res) => {
-    const worker = await prisma.worker.findUnique({ where: { id: req.params.id } });
-    if (!worker) throw new HttpError(404, 'Worker not found');
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
     const now = Date.now();
     const upcoming = await prisma.assignment.findMany({
-      where: { workerId: worker.id, status: 'ASSIGNED', shift: { endUtc: { gt: new Date(now) } } },
+      where: { organizationId: org.organizationId, workerId: worker.id, status: 'ASSIGNED', shift: { endUtc: { gt: new Date(now) } } },
       include: { shift: true, worker: true },
     });
     if (upcoming.length) {
       const ivs = upcoming.map((a) => effectiveInterval(toTimes(a)));
-      await guardGaps({
+      await guardGaps(org, {
         windowStart: Math.max(now, Math.min(...ivs.map((i) => i.start))),
         windowEnd: Math.max(...ivs.map((i) => i.end)),
         force: req.query.force === 'true',
         apply: (list) => list.filter((a) => a.workerId !== worker.id),
       });
     }
-    // The login has to go first: it points at the worker. Everything else cascades.
+    // Their Supabase sign-in goes first, so a failure there leaves everything intact.
+    if (worker.user?.authUserId) await getAuthAdmin().deleteUser(worker.user.authUserId).catch(authAdminHttpError);
+    // The app sign-in has to go before the worker: it points at the worker. Everything else cascades.
     await prisma.$transaction([
-      prisma.user.deleteMany({ where: { workerId: worker.id } }),
+      prisma.user.deleteMany({ where: { workerId: worker.id, organizationId: org.organizationId } }),
       prisma.worker.delete({ where: { id: worker.id } }),
     ]);
     await audit(
-      req.user,
+      org,
       'worker.delete',
       'Worker',
       worker.id,
@@ -168,7 +218,7 @@ workersRouter.delete(
     );
     for (const a of upcoming) {
       const left = await prisma.assignment.count({ where: { shiftId: a.shiftId, status: 'ASSIGNED' } });
-      if (!left) await notifyOpenShift(a.shift, `${worker.name} was removed from the roster`);
+      if (!left) await notifyOpenShift(org, a.shift, `${worker.name} was removed from the roster`);
     }
     res.json({ deleted: true, openedShifts: upcoming.length });
   }),

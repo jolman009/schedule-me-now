@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { EARLY_START_LABEL, addDays, dstDayLabel, fmtRange, splitByLocalDay, DaySegment } from '@shift/core';
+import { EARLY_START_LABEL, DaySegment } from '@shift/core';
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
-import { SITE_TZ, hours, todayLocal } from '../time';
+import { addDays, dstDayLabel, fmtRange, hours, inTz, localDay, splitByLocalDay, todayLocal } from '../time';
 
 interface Props {
-  monday: string;
+  weekStart: string;
   shifts: Shift[];
   coverage?: Coverage;
   onOpenShift: (s: Shift) => void;
@@ -20,7 +20,7 @@ export const activeAssignments = (s: Shift) => s.assignments.filter((a) => a.sta
 export const isOpen = (s: Shift) => activeAssignments(s).length === 0;
 
 function dayName(date: string) {
-  return DateTime.fromISO(date, { zone: SITE_TZ }).toFormat('ccc');
+  return localDay(date).toFormat('ccc');
 }
 
 function earlyPieces(shifts: Shift[]) {
@@ -39,9 +39,9 @@ export function shiftAriaLabel(s: Shift, piece?: DaySegment) {
   return `${s.name}, ${fmtRange(new Date(s.startUtc), new Date(s.endUtc))}${cont}: ${who}`;
 }
 
-export function WeekView({ monday, shifts, coverage, onOpenShift, onDropWorker }: Props) {
+export function WeekView({ weekStart, shifts, coverage, onOpenShift, onDropWorker }: Props) {
   const [dragOver, setDragOver] = useState<string | null>(null);
-  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const today = todayLocal();
   const early = earlyPieces(shifts);
   const gapPieces = (coverage?.gaps ?? []).flatMap((g) => splitByLocalDay(g.start, g.end).map((p) => ({ p, g })));
@@ -70,8 +70,8 @@ export function WeekView({ monday, shifts, coverage, onOpenShift, onDropWorker }
         <div className="day-head" aria-hidden="true" />
         {days.map((d) => (
           <div key={d} className={`day-head ${d === today ? 'today' : ''}`}>
-            {DateTime.fromISO(d, { zone: SITE_TZ }).toFormat('ccc LLL d')}
-            {dstDayLabel(d, SITE_TZ) && <span className="dst">{dstDayLabel(d, SITE_TZ)}</span>}
+            {localDay(d).toFormat('ccc LLL d')}
+            {dstDayLabel(d) && <span className="dst">{dstDayLabel(d)}</span>}
           </div>
         ))}
         <div className="hours-col" aria-hidden="true">
@@ -104,8 +104,8 @@ export function WeekView({ monday, shifts, coverage, onOpenShift, onDropWorker }
                       >
                         {p.continuesFromPrevDay && <span className="cont">↳ from {dayName(s.localDate)} · </span>}
                         <strong>{open ? 'OPEN' : assigned.map((a) => a.worker.name.split(' ')[0]).join(', ')}</strong>
-                        {s.name} · {DateTime.fromISO(s.startUtc, { zone: SITE_TZ }).toFormat('h:mma')}–
-                        {DateTime.fromISO(s.endUtc, { zone: SITE_TZ }).toFormat('h:mma')}
+                        {s.name} · {inTz(s.startUtc).toFormat('h:mma')}–
+                        {inTz(s.endUtc).toFormat('h:mma')}
                         {p.continuesToNextDay && <span className="cont"> · continues →</span>}
                         {s.assignments.some((a) => a.status === 'CALLED_OUT') && <span className="cont"> · call-out</span>}
                       </button>
@@ -148,8 +148,8 @@ export function WeekView({ monday, shifts, coverage, onOpenShift, onDropWorker }
           return (
             <section key={d} className="day" aria-label={d}>
               <h3>
-                {DateTime.fromISO(d, { zone: SITE_TZ }).toFormat('cccc LLL d')} {d === today && <span className="badge ok">Today</span>}{' '}
-                {dstDayLabel(d, SITE_TZ) && <span className="badge warn">{dstDayLabel(d, SITE_TZ)}</span>}
+                {localDay(d).toFormat('cccc LLL d')} {d === today && <span className="badge ok">Today</span>}{' '}
+                {dstDayLabel(d) && <span className="badge warn">{dstDayLabel(d)}</span>}
               </h3>
               {dayGaps.map(({ g }) => (
                 <div key={g.start} className="gap-alert" role="alert">

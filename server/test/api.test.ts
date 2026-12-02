@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { addDays, fmtRange, localWallToUtc, weekStartMonday, SITE_TZ } from '@shift/core';
 import { createApp } from '../src/app';
+import { demoToken, strangerKey, tokenFor } from './auth-helpers';
 
 const app = createApp();
 const week1 = weekStartMonday(new Date(), SITE_TZ);
@@ -17,13 +18,21 @@ let workerToken = '';
 const auth = () => ({ Authorization: `Bearer ${token}` });
 
 beforeAll(async () => {
-  token = (await request(app).post('/api/auth/login').send({ email: 'supervisor@example.com', password: 'password123' })).body.token;
-  workerToken = (await request(app).post('/api/auth/login').send({ email: 'ben@example.com', password: 'password123' })).body.token;
+  token = await demoToken('supervisor');
+  workerToken = await demoToken('ben');
 });
 
 describe('auth & roles', () => {
-  it('rejects bad passwords and keeps workers read-only', async () => {
-    expect((await request(app).post('/api/auth/login').send({ email: 'supervisor@example.com', password: 'nope' })).status).toBe(401);
+  it('rejects missing, forged, expired and anonymous tokens, and keeps workers read-only', async () => {
+    expect((await request(app).get('/api/workers')).status).toBe(401);
+    const forged = await tokenFor('demo-auth-supervisor', 'supervisor@example.com', { key: strangerKey });
+    expect((await request(app).get('/api/workers').set({ Authorization: `Bearer ${forged}` })).status).toBe(401);
+    const expired = await tokenFor('demo-auth-supervisor', 'supervisor@example.com', { expiresIn: '-1m' });
+    expect((await request(app).get('/api/workers').set({ Authorization: `Bearer ${expired}` })).status).toBe(401);
+    const otherProject = await tokenFor('demo-auth-supervisor', 'supervisor@example.com', { issuer: 'https://evil.supabase.co/auth/v1' });
+    expect((await request(app).get('/api/workers').set({ Authorization: `Bearer ${otherProject}` })).status).toBe(401);
+    const anon = await tokenFor('demo-auth-supervisor', 'supervisor@example.com', { isAnonymous: true });
+    expect((await request(app).get('/api/workers').set({ Authorization: `Bearer ${anon}` })).status).toBe(401);
     const w = { Authorization: `Bearer ${workerToken}` };
     expect((await request(app).get('/api/shifts').query(range(week1)).set(w)).status).toBe(403);
     expect((await request(app).delete('/api/shifts/anything').set(w)).status).toBe(403);

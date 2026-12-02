@@ -7,39 +7,70 @@ import { UiProvider } from './components/ui';
 import { SchedulePage } from './pages/SchedulePage';
 import { WorkersPage } from './pages/WorkersPage';
 import { TemplatesPage } from './pages/TemplatesPage';
-import { ActivityPage, LoginPage, MyShiftsPage, ReportsPage, SettingsPage } from './pages/OtherPages';
-import { ChangePasswordPage } from './pages/ChangePasswordPage';
+import { ActivityPage, MyShiftsPage, ReportsPage, SettingsPage } from './pages/OtherPages';
 import { AdminsPage } from './pages/AdminsPage';
+import {
+  ForgotPasswordPage,
+  LandingPage,
+  OnboardingPage,
+  SetPasswordPage,
+  SignInPage,
+  SignUpPage,
+} from './pages/AccountPages';
 import './styles.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: 1 } } });
 
+function Centered({ children }: { children: React.ReactNode }) {
+  return <main id="main" className="centered">{children}</main>;
+}
+
 function Shell() {
-  const { user, loading, logout } = useAuth();
-  if (loading) return <p style={{ padding: 16 }}>Loading…</p>;
+  const { loading, configError, session, user, needsOnboarding, recovery, signOut } = useAuth();
+
+  if (loading) return <p style={{ padding: 16 }} role="status">Loading…</p>;
+  if (configError) {
+    return (
+      <Centered>
+        <div className="login card">
+          <h1>Sign-in isn’t available</h1>
+          <p className="issue error">{configError}</p>
+        </div>
+      </Centered>
+    );
+  }
+
+  // Signed out: public pages.
+  if (!session) {
+    return (
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/signin" element={<Centered><SignInPage /></Centered>} />
+        <Route path="/signup" element={<Centered><SignUpPage /></Centered>} />
+        <Route path="/forgot-password" element={<Centered><ForgotPasswordPage /></Centered>} />
+        {/* Expired or already-used email links land here without a session. */}
+        <Route path="/reset-password" element={<Navigate to="/forgot-password" replace />} />
+        <Route path="/accept-invite" element={<Navigate to="/signin" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
+
+  // Arrived from a password-reset or invitation email: choose a password first.
+  if (recovery) return <Centered><SetPasswordPage mode={recovery} /></Centered>;
+
+  // Signed in, but not part of a business yet.
   if (!user) {
-    return (
-      <main id="main">
-        <Routes>
-          <Route path="*" element={<LoginPage />} />
-        </Routes>
-      </main>
-    );
+    if (needsOnboarding) return <Centered><OnboardingPage /></Centered>;
+    return <p style={{ padding: 16 }} role="status">Loading…</p>;
   }
-  // A shared or temporary password must be replaced before anything else is shown.
-  if (user.mustChangePassword) {
-    return (
-      <main id="main">
-        <ChangePasswordPage forced />
-      </main>
-    );
-  }
+
   const sup = user.role === 'SUPERVISOR';
   return (
     <>
       <a href="#main" className="skip-link">Skip to content</a>
       <header className="app-header">
-        <span className="brand">🕒 24/7 Shift Scheduler</span>
+        <span className="brand">🕒 {user.organizationName}</span>
         <nav aria-label="Main">
           {sup ? (
             <>
@@ -48,16 +79,16 @@ function Shell() {
               <NavLink to="/templates">Templates</NavLink>
               <NavLink to="/reports">Reports</NavLink>
               <NavLink to="/activity">Activity</NavLink>
-              <NavLink to="/settings">Rules</NavLink>
+              <NavLink to="/settings">Settings</NavLink>
               <NavLink to="/admins">Admins</NavLink>
             </>
           ) : (
             <NavLink to="/" end>My shifts</NavLink>
           )}
         </nav>
-        <span>{user.name} ({sup ? 'Supervisor' : 'Worker'})</span>
+        <span>{user.name} ({sup ? 'Admin' : 'Worker'})</span>
         <NavLink to="/account/password" className="header-link">Change password</NavLink>
-        <button className="link" onClick={logout}>Sign out</button>
+        <button className="link" onClick={() => void signOut()}>Sign out</button>
       </header>
       <main id="main">
         <Routes>
@@ -74,7 +105,7 @@ function Shell() {
           ) : (
             <Route path="/" element={<MyShiftsPage />} />
           )}
-          <Route path="/account/password" element={<ChangePasswordPage />} />
+          <Route path="/account/password" element={<SetPasswordPage mode="change" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

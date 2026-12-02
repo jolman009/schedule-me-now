@@ -12,7 +12,7 @@ import {
   parseHHMM,
   toLocal,
   toMs,
-  weekStartMonday,
+  weekStartOf,
 } from './time';
 
 export type Severity = 'error' | 'warning';
@@ -27,6 +27,11 @@ export interface RulesConfig {
   enforceAvailability: boolean;
   /** 'block' refuses edits that create a gap; 'warn' requires explicit confirmation. */
   gapPolicy: 'warn' | 'block';
+  /**
+   * ISO weekday the business's week starts on (1 = Monday, 7 = Sunday): the 7-day
+   * window used for weekly hours and overtime. Comes from the business settings.
+   */
+  weekStartsOn?: number;
 }
 
 export const DEFAULT_RULES: RulesConfig = {
@@ -90,18 +95,18 @@ export interface ValidateInput {
   tz?: string;
 }
 
-/** Weekly window used for hours/overtime: local Monday 00:00 to next Monday 00:00. */
-export function payWeekWindow(at: number | Date, tz = SITE_TZ): { start: number; end: number } {
-  const monday = weekStartMonday(at, tz);
+/** Weekly window used for hours/overtime: first day 00:00 to the same day next week, local time. */
+export function payWeekWindow(at: number | Date, tz = SITE_TZ, startsOn: number = 1): { start: number; end: number } {
+  const first = weekStartOf(at, tz, startsOn);
   return {
-    start: localWallToUtc(monday, 0, tz).getTime(),
-    end: localWallToUtc(addDays(monday, 7, tz), 0, tz).getTime(),
+    start: localWallToUtc(first, 0, tz).getTime(),
+    end: localWallToUtc(addDays(first, 7, tz), 0, tz).getTime(),
   };
 }
 
 /** Paid hours (real elapsed, actual times, minus unpaid breaks) for shifts whose OFFICIAL start is in the pay week. */
-export function weeklyHours(assignments: AssignmentTimes[], at: number | Date, tz = SITE_TZ): number {
-  const w = payWeekWindow(at, tz);
+export function weeklyHours(assignments: AssignmentTimes[], at: number | Date, tz = SITE_TZ, startsOn: number = 1): number {
+  const w = payWeekWindow(at, tz, startsOn);
   return (
     assignments
       .filter(isActive)
@@ -258,7 +263,7 @@ export function validateAssignment(input: ValidateInput): Issue[] {
   }
 
   // Weekly hours
-  const hours = weeklyHours([...others, candidate], shift.start, tz);
+  const hours = weeklyHours([...others, candidate], shift.start, tz, rules.weekStartsOn);
   if (hours > rules.overtimeWeeklyHours) {
     issues.push({
       code: 'OVERTIME',

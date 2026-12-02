@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { EARLY_START_LABEL, fmtRange, minutesBetween } from '@shift/core';
+import { EARLY_START_LABEL, minutesBetween } from '@shift/core';
 import { api } from '../api';
 import type { Issue } from '@shift/core';
 import type { Assignment, RankedCandidate, Shift } from '../types';
-import { fromInputValue, hours, toInputValue } from '../time';
+import { fmtRange, fromInputValue, getTz, hours, toInputValue } from '../time';
 import { Modal, errorText, useGapGuard, useUi } from './ui';
 
 interface Props {
@@ -63,6 +63,24 @@ export function ShiftDialog({ shift, allShifts, onClose }: Props) {
   const assign = (id: string) =>
     run(() => api(`/shifts/${shift.id}/assignments`, { method: 'POST', json: { workerId: id } }), 'Worker assigned');
 
+  const close = () => {
+    removed.current = true;
+    onClose();
+  };
+  const deleteShift = () => {
+    const who = shift.assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.worker.name);
+    const msg =
+      `Delete "${shift.name}" (${fmtRange(new Date(shift.startUtc), new Date(shift.endUtc))})?` +
+      (who.length ? `\n\n${who.join(', ')} will be taken off it.` : '') +
+      '\n\nThis can’t be undone.';
+    if (!window.confirm(msg)) return;
+    void run(async () => {
+      const r = await guard((force) => api(`/shifts/${shift.id}${force ? '?force=true' : ''}`, { method: 'DELETE' }));
+      if (r !== null) close();
+      return r === null ? null : {};
+    }, 'Shift deleted');
+  };
+
   const active = shift.assignments.filter((a) => a.status === 'ASSIGNED');
   const calledOut = shift.assignments.filter((a) => a.status === 'CALLED_OUT');
   const officialMins = minutesBetween(new Date(shift.startUtc), new Date(shift.endUtc));
@@ -71,12 +89,17 @@ export function ShiftDialog({ shift, allShifts, onClose }: Props) {
   return (
     <Modal title={`${shift.name} — ${shift.localDate}`} onClose={onClose}>
       <p>
-        <strong>{fmtRange(new Date(shift.startUtc), new Date(shift.endUtc))}</strong> (America/Chicago) ·{' '}
+        <strong>{fmtRange(new Date(shift.startUtc), new Date(shift.endUtc))}</strong> ({getTz().replace(/_/g, ' ')}) ·{' '}
         {hours(officialMins)} real time
         {shift.template && officialMins !== shift.template.durationMinutes && (
           <span className="badge warn" style={{ marginLeft: 6 }}>DST: {hours(shift.template.durationMinutes)} nominal</span>
         )}
       </p>
+      <div className="row">
+        <button className="small danger" disabled={busy} onClick={deleteShift}>
+          Delete shift
+        </button>
+      </div>
       {shift.notes && <p className="muted">{shift.notes}</p>}
       {active.length === 0 && (
         <div className="gap-alert" role="alert">
@@ -145,7 +168,7 @@ export function ShiftDialog({ shift, allShifts, onClose }: Props) {
         {workerId && <IssueList issues={candidates.data?.find((c) => c.workerId === workerId)?.issues ?? []} />}
       </div>
 
-      <ShiftTimesEditor shift={shift} busy={busy} run={run} guard={guard} onClose={() => { removed.current = true; onClose(); }} />
+      <ShiftTimesEditor shift={shift} busy={busy} run={run} guard={guard} />
     </Modal>
   );
 }
@@ -254,12 +277,12 @@ function AssignmentEditor({ a, shift, allShifts, busy, run, guard, onReplacement
   );
 }
 
-function ShiftTimesEditor({ shift, busy, run, guard, onClose }: { shift: Shift; busy: boolean; run: Run; guard: Guard; onClose: () => void }) {
+function ShiftTimesEditor({ shift, busy, run, guard }: { shift: Shift; busy: boolean; run: Run; guard: Guard }) {
   const [start, setStart] = useState(toInputValue(shift.startUtc));
   const [end, setEnd] = useState(toInputValue(shift.endUtc));
   return (
     <details style={{ marginTop: 12 }}>
-      <summary><strong>Edit or remove this shift</strong></summary>
+      <summary><strong>Change this shift’s times</strong></summary>
       <p className="muted">Changes apply to this week only. Edit templates to change future weeks.</p>
       <div className="grid-2">
         <div className="field">
@@ -289,19 +312,6 @@ function ShiftTimesEditor({ shift, busy, run, guard, onClose }: { shift: Shift; 
           }
         >
           Save shift times
-        </button>
-        <button
-          className="small danger"
-          disabled={busy}
-          onClick={() =>
-            run(async () => {
-              const r = await guard((force) => api(`/shifts/${shift.id}${force ? '?force=true' : ''}`, { method: 'DELETE' }));
-              if (r !== null) onClose();
-              return r === null ? null : {};
-            }, 'Shift removed')
-          }
-        >
-          Remove shift
         </button>
       </div>
     </details>

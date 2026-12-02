@@ -1,7 +1,7 @@
-import { EARLY_START_LABEL, fmtRange } from '@shift/core';
+import { EARLY_START_LABEL } from '@shift/core';
 import type { Coverage } from '../types';
 import { DateTime } from 'luxon';
-import { SITE_TZ, fmt, hours } from '../time';
+import { fmt, fmtRange, getWeekStart, hours, inTz } from '../time';
 
 /** Prominent GAP alerts with exact start/end. */
 export function GapAlerts({ coverage }: { coverage: Coverage }) {
@@ -40,11 +40,11 @@ export function CoverageTimeline({ coverage }: { coverage: Coverage }) {
   const pct = (t: number) => ((t - coverage.windowStart) / total) * 100;
   const ticks: number[] = [];
   // A tick at every local midnight inside the window (DST-safe: calendar days, not 24h steps).
-  // For long ranges (month view) only label Mondays, so labels don't pile up.
+  // For long ranges (month view) only label the first day of each week, so labels don't pile up.
   const long = total > 10 * 24 * 3600_000;
-  let d = DateTime.fromMillis(coverage.windowStart, { zone: SITE_TZ }).startOf('day').plus({ days: 1 });
+  let d = inTz(coverage.windowStart).startOf('day').plus({ days: 1 });
   for (let i = 0; i < 60 && d.toMillis() < coverage.windowEnd; i++) {
-    if (!long || d.weekday === 1) ticks.push(d.toMillis());
+    if (!long || d.weekday === getWeekStart()) ticks.push(d.toMillis());
     d = d.plus({ days: 1 });
   }
   return (

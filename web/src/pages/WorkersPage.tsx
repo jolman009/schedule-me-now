@@ -5,7 +5,6 @@ import { api } from '../api';
 import type { Worker } from '../types';
 import { fmt, fromInputValue } from '../time';
 import { Modal, errorText, useGapGuard, useUi } from '../components/ui';
-import { TemporaryPasswordResult } from '../components/TemporaryPassword';
 
 const blank: Omit<Worker, 'id' | 'timeOff'> = {
   name: '', phone: '', email: '', maxWeeklyHours: 40, color: '#bfdbfe', active: true, notes: '', availability: [],
@@ -42,21 +41,17 @@ export function WorkersPage() {
                     <>
                       {w.user.email}
                       <br />
-                      {w.user.mustChangePassword ? (
-                        <span className="badge warn">Must set password</span>
-                      ) : (
-                        <span className="badge ok">Has own password</span>
-                      )}
+                      <span className="badge ok">Can sign in</span>
                     </>
                   ) : (
-                    <span className="muted">No login</span>
+                    <span className="muted">No sign-in</span>
                   )}
                 </td>
                 <td>
                   <div className="row">
                     <button className="small secondary" onClick={() => setEditing(w)}>Edit</button>
                     <button className="small secondary" onClick={() => setLoginFor(w)}>
-                      {w.user ? 'Reset password' : 'Create login'}
+                      {w.user ? 'Sign-in…' : 'Invite to sign in'}
                     </button>
                     <button className="small danger" onClick={() => setDeleting(w)} aria-label={`Delete ${w.name}`}>
                       Delete
@@ -69,7 +64,7 @@ export function WorkersPage() {
         </table>
       </div>
       {editing && <WorkerForm worker={editing} onClose={() => setEditing(null)} />}
-      {loginFor && <TemporaryPasswordDialog worker={loginFor} onClose={() => setLoginFor(null)} />}
+      {loginFor && <SignInDialog worker={loginFor} onClose={() => setLoginFor(null)} />}
       {deleting && <DeleteWorkerDialog worker={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
@@ -180,58 +175,79 @@ function WorkerForm({ worker, onClose }: { worker: Partial<Worker>; onClose: () 
   );
 }
 
-/** Create a login or reset a password: shows a temporary password exactly once. */
-function TemporaryPasswordDialog({ worker, onClose }: { worker: Worker; onClose: () => void }) {
+/**
+ * A worker's sign-in. Without one: invite them by email (they choose their own
+ * password from the link). With one: email a password-reset link, or remove the sign-in.
+ */
+function SignInDialog({ worker, onClose }: { worker: Worker; onClose: () => void }) {
   const qc = useQueryClient();
   const { toast } = useUi();
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ email: string; temporaryPassword: string; created: boolean } | null>(null);
-  const reset = !!worker.user;
-  const email = worker.user?.email ?? worker.email;
-
-  const go = async () => {
+  const [done, setDone] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>, message: string) => {
     setBusy(true);
     try {
-      const r = await api<{ email: string; temporaryPassword: string; created: boolean }>(
-        `/workers/${worker.id}/temporary-password`,
-        { method: 'POST' },
-      );
-      setResult(r);
+      await fn();
       qc.invalidateQueries({ queryKey: ['workers'] });
+      setDone(message);
     } catch (e) {
       toast('error', errorText(e));
     } finally {
       setBusy(false);
     }
   };
-
+  const email = worker.user?.email ?? worker.email;
 
   return (
-    <Modal title={reset ? `Reset password: ${worker.name}` : `Create login: ${worker.name}`} onClose={onClose}>
-      {!result ? (
+    <Modal title={`Sign-in: ${worker.name}`} onClose={onClose}>
+      {done ? (
+        <>
+          <p className="issue warning" role="status" style={{ background: 'var(--ok-bg)', color: 'var(--ok)', borderColor: 'var(--ok)' }}>{done}</p>
+          <button onClick={onClose}>Done</button>
+        </>
+      ) : !worker.user ? (
         <>
           {!email ? (
-            <p className="issue error">Add an email address for {worker.name} first (Edit). It becomes their sign-in name.</p>
-          ) : reset ? (
-            <p>
-              This replaces {worker.name}'s password with a new temporary one. Their current password stops working
-              immediately, and they'll have to choose their own at the next sign-in.
-            </p>
+            <p className="issue error">Add an email address for {worker.name} first (Edit). It’s how they sign in.</p>
           ) : (
             <p>
-              This creates a sign-in for <strong>{email}</strong> with a temporary password. {worker.name} will see only
-              their own shifts, and must choose their own password the first time they sign in.
+              We’ll email <strong>{email}</strong> an invitation. They open the link, choose their own password, and then see only
+              their own shifts.
             </p>
           )}
-          <div className="row" style={{ marginTop: 12 }}>
-            <button onClick={go} disabled={busy || !email}>
-              {busy ? 'Working…' : reset ? 'Reset password' : 'Create login'}
+          <div className="row">
+            <button
+              disabled={busy || !email}
+              onClick={() => run(() => api(`/workers/${worker.id}/invite`, { method: 'POST' }), `Invitation sent to ${email}. The link is valid for 24 hours.`)}
+            >
+              {busy ? 'Sending…' : 'Send invitation'}
             </button>
             <button className="secondary" onClick={onClose}>Cancel</button>
           </div>
         </>
       ) : (
-        <TemporaryPasswordResult name={worker.name} email={result.email} password={result.temporaryPassword} onDone={onClose} />
+        <>
+          <p><strong>{worker.name}</strong> signs in as <strong>{worker.user.email}</strong>.</p>
+          <div className="row">
+            <button
+              disabled={busy}
+              onClick={() => run(() => api(`/workers/${worker.id}/send-password-reset`, { method: 'POST' }), `Password-reset email sent to ${worker.user!.email}.`)}
+            >
+              Send password reset email
+            </button>
+            <button
+              className="danger"
+              disabled={busy}
+              onClick={() => run(() => api(`/workers/${worker.id}/sign-in`, { method: 'DELETE' }), `${worker.name} can no longer sign in. They stay on the roster.`)}
+            >
+              Remove sign-in
+            </button>
+            <button className="secondary" onClick={onClose}>Cancel</button>
+          </div>
+          <p className="muted" style={{ fontSize: '0.85rem' }}>
+            Removing the sign-in signs them out at once. You can invite them again later.
+          </p>
+        </>
       )}
     </Modal>
   );

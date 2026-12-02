@@ -7,14 +7,16 @@ import {
   rankCandidates,
   validateActualTimes,
   validateAssignment,
-  weekStartMonday,
+  weekStartOf,
 } from '@shift/core';
-import { HttpError, ah, audit, config, prisma, requireAuth, requireSupervisor } from '../infra';
+import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
 import { notifyOpenShift, notifyWorker } from '../notify';
 import {
   coverageFor,
   generateWeekShifts,
   getRules,
+  getWorker,
+  type Org,
   guardGaps,
   loadAssignments,
   loadWorkers,
@@ -29,28 +31,39 @@ const rangeSchema = z.object({ from: z.coerce.date(), to: z.coerce.date() }).ref
 const force = (q: unknown) => q === true || q === 'true' || q === '1';
 const DAY = 86_400_000;
 
-async function getShift(id: string) {
-  const shift = await prisma.shift.findUnique({
-    where: { id },
+/** A shift in this business, or 404 (also for ids that belong to another business). */
+async function getShift(org: Org, id: string) {
+  const shift = await prisma.shift.findFirst({
+    where: { id, organizationId: org.organizationId },
     include: { template: true, assignments: { include: { worker: true } } },
   });
   if (!shift) throw new HttpError(404, 'Shift not found');
   return shift;
 }
 
+/** An assignment in this business, or 404. */
+async function getAssignment(org: Org, id: string) {
+  const a = await prisma.assignment.findFirst({
+    where: { id, organizationId: org.organizationId },
+    include: { worker: true, shift: true },
+  });
+  if (!a) throw new HttpError(404, 'Assignment not found');
+  return a;
+}
+
 /** Run all validation for putting a worker on a shift with optional actual times. */
-async function validateFor(params: {
+async function validateFor(org: Org, params: {
   workerId: string;
   shiftId: string;
   actualStart?: Date | null;
   actualEnd?: Date | null;
   ignoreAssignmentIds?: string[];
 }): Promise<Issue[]> {
-  const shift = await getShift(params.shiftId);
-  const worker = await prisma.worker.findUnique({ where: { id: params.workerId }, include: { availability: true, timeOff: true } });
-  if (!worker) throw new HttpError(404, 'Worker not found');
-  const rules = await getRules();
-  const theirs = (await loadAssignments(new Date(shift.startUtc.getTime() - 8 * DAY), new Date(shift.endUtc.getTime() + 8 * DAY), { workerId: worker.id }))
+  const shift = await getShift(org, params.shiftId);
+  // getWorker 404s for a worker from another business, so they can't be assigned here.
+  const worker = await getWorker(org, params.workerId);
+  const rules = await getRules(org);
+  const theirs = (await loadAssignments(org, new Date(shift.startUtc.getTime() - 8 * DAY), new Date(shift.endUtc.getTime() + 8 * DAY), { workerId: worker.id }))
     .filter((a) => !params.ignoreAssignmentIds?.includes(a.id))
     .map(toTimes);
   const issues = validateAssignment({
@@ -60,7 +73,7 @@ async function validateFor(params: {
     actualEnd: params.actualEnd,
     workerAssignments: theirs,
     rules,
-    tz: config.tz,
+    tz: org.tz,
   });
   issues.push(
     ...validateActualTimes({
@@ -101,7 +114,7 @@ scheduleRouter.get(
   ah(async (req, res) => {
     const { from, to } = rangeSchema.parse(req.query);
     const shifts = await prisma.shift.findMany({
-      where: { startUtc: { lt: to }, endUtc: { gt: from } },
+      where: { organizationId: req.user!.organizationId, startUtc: { lt: to }, endUtc: { gt: from } },
       include: { template: true, assignments: { include: { worker: true }, orderBy: { createdAt: 'asc' } } },
       orderBy: { startUtc: 'asc' },
     });
@@ -113,19 +126,26 @@ scheduleRouter.get(
   '/coverage',
   ah(async (req, res) => {
     const { from, to } = rangeSchema.parse(req.query);
-    res.json(await coverageFor(from, to));
+    res.json(await coverageFor(req.user!, from, to));
   }),
 );
 
 scheduleRouter.post(
-  '/weeks/:monday/generate',
+  '/weeks/:first/generate',
   ah(async (req, res) => {
-    const monday = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.params.monday);
-    if (weekStartMonday(monday, config.tz) !== monday) throw new HttpError(400, `${monday} is not a Monday`);
-    const result = await generateWeekShifts(monday);
-    await audit(req.user, 'week.generate', 'Week', monday, `Generated ${result.created} shifts for week of ${monday}`);
-    for (const s of await prisma.shift.findMany({ where: { weekStart: monday, assignments: { none: {} } } })) {
-      if (result.created) await notifyOpenShift(s, 'newly generated week');
+    const first = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(req.params.first);
+    const org = req.user!;
+    if (weekStartOf(first, org.tz, org.weekStartsOn) !== first) {
+      const day = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][org.weekStartsOn - 1];
+      throw new HttpError(400, `${first} isn't the first day of a week (your weeks start on ${day})`);
+    }
+    const result = await generateWeekShifts(org, first);
+    await audit(org, 'week.generate', 'Week', first, `Generated ${result.created} shifts for week of ${first}`);
+    if (result.created) {
+      const open = await prisma.shift.findMany({
+        where: { organizationId: org.organizationId, weekStart: first, assignments: { none: {} } },
+      });
+      for (const s of open) await notifyOpenShift(org, s, 'newly generated week');
     }
     res.json(result);
   }),
@@ -147,13 +167,19 @@ scheduleRouter.post(
       })
       .refine((v) => v.endUtc > v.startUtc, 'End must be after start')
       .parse(req.body);
+    const org = req.user!;
     const { DateTime } = await import('luxon');
-    const local = DateTime.fromJSDate(body.startUtc, { zone: config.tz });
+    const local = DateTime.fromJSDate(body.startUtc, { zone: org.tz });
     const shift = await prisma.shift.create({
-      data: { ...body, localDate: local.toISODate()!, weekStart: weekStartMonday(body.startUtc, config.tz) },
+      data: {
+        ...body,
+        organizationId: org.organizationId,
+        localDate: local.toISODate()!,
+        weekStart: weekStartOf(body.startUtc, org.tz, org.weekStartsOn),
+      },
     });
-    await audit(req.user, 'shift.create', 'Shift', shift.id, `Created extra shift ${shift.name}`, undefined, shift);
-    await notifyOpenShift(shift, 'new extra shift');
+    await audit(org, 'shift.create', 'Shift', shift.id, `Created extra shift ${shift.name}`, undefined, shift);
+    await notifyOpenShift(org, shift, 'new extra shift');
     res.status(201).json(shift);
   }),
 );
@@ -161,23 +187,24 @@ scheduleRouter.post(
 scheduleRouter.patch(
   '/shifts/:id',
   ah(async (req, res) => {
-    const before = await getShift(req.params.id);
+    const org = req.user!;
+    const before = await getShift(org, req.params.id);
     const body = z
       .object({ startUtc: z.coerce.date().optional(), endUtc: z.coerce.date().optional(), notes: z.string().optional(), name: z.string().optional() })
       .parse(req.body);
     const start = body.startUtc ?? before.startUtc;
     const end = body.endUtc ?? before.endUtc;
     if (end <= start) throw new HttpError(400, 'End must be after start');
-    await guardGaps({
+    await guardGaps(org, {
       windowStart: Math.min(start.getTime(), before.startUtc.getTime()) - DAY,
       windowEnd: Math.max(end.getTime(), before.endUtc.getTime()) + DAY,
       force: force(req.query.force),
       apply: (list) => list.map((a) => (a.shiftId === before.id ? { ...a, officialStart: start, officialEnd: end } : a)),
     });
     const shift = await prisma.shift.update({ where: { id: before.id }, data: { ...body } });
-    await audit(req.user, 'shift.update', 'Shift', shift.id, `Changed shift ${shift.name} times`, before, shift);
+    await audit(org, 'shift.update', 'Shift', shift.id, `Changed shift ${shift.name} times`, before, shift);
     for (const a of before.assignments.filter((x) => x.status === 'ASSIGNED')) {
-      await notifyWorker('CHANGED', a.worker, shift, 'Shift times were changed.');
+      await notifyWorker(org, 'CHANGED', a.worker, shift, 'Shift times were changed.');
     }
     res.json(shift);
   }),
@@ -186,8 +213,9 @@ scheduleRouter.patch(
 scheduleRouter.delete(
   '/shifts/:id',
   ah(async (req, res) => {
-    const before = await getShift(req.params.id);
-    await guardGaps({
+    const org = req.user!;
+    const before = await getShift(org, req.params.id);
+    await guardGaps(org, {
       windowStart: before.startUtc.getTime() - DAY,
       windowEnd: before.endUtc.getTime() + DAY,
       force: force(req.query.force),
@@ -195,9 +223,9 @@ scheduleRouter.delete(
       apply: (list) => list.filter((a) => a.shiftId !== before.id),
     });
     await prisma.shift.delete({ where: { id: before.id } });
-    await audit(req.user, 'shift.delete', 'Shift', before.id, `Removed shift ${before.name} (${before.localDate})`, before);
+    await audit(org, 'shift.delete', 'Shift', before.id, `Removed shift ${before.name} (${before.localDate})`, before);
     for (const a of before.assignments.filter((x) => x.status === 'ASSIGNED')) {
-      await notifyWorker('UNASSIGNED', a.worker, before, 'The shift was removed.');
+      await notifyWorker(org, 'UNASSIGNED', a.worker, before, 'The shift was removed.');
     }
     res.status(204).end();
   }),
@@ -206,16 +234,17 @@ scheduleRouter.delete(
 scheduleRouter.get(
   '/shifts/:id/candidates',
   ah(async (req, res) => {
-    const shift = await getShift(req.params.id);
-    const [workers, rules] = await Promise.all([loadWorkers(), getRules()]);
-    const all = (await loadAssignments(new Date(shift.startUtc.getTime() - 8 * DAY), new Date(shift.endUtc.getTime() + 8 * DAY))).map(toTimes);
+    const org = req.user!;
+    const shift = await getShift(org, req.params.id);
+    const [workers, rules] = await Promise.all([loadWorkers(org), getRules(org)]);
+    const all = (await loadAssignments(org, new Date(shift.startUtc.getTime() - 8 * DAY), new Date(shift.endUtc.getTime() + 8 * DAY))).map(toTimes);
     const onShift = shift.assignments.filter((a) => a.status === 'ASSIGNED').map((a) => a.workerId);
     const ranked = rankCandidates(
       { id: shift.id, start: shift.startUtc, end: shift.endUtc },
       workers.filter((w) => w.active).map(toProfile),
       all,
       rules,
-      config.tz,
+      org.tz,
       onShift,
     );
     res.json(ranked);
@@ -232,9 +261,10 @@ const timesSchema = z.object({
 scheduleRouter.post(
   '/shifts/:id/assignments',
   ah(async (req, res) => {
+    const org = req.user!;
     const body = timesSchema.extend({ workerId: z.string() }).parse(req.body);
-    const shift = await getShift(req.params.id);
-    const issues = await validateFor({
+    const shift = await getShift(org, req.params.id);
+    const issues = await validateFor(org, {
       workerId: body.workerId,
       shiftId: shift.id,
       actualStart: body.actualStartUtc,
@@ -243,7 +273,7 @@ scheduleRouter.post(
     assertNoErrors(issues);
     // Shortened actual times could still create a gap.
     if (body.actualStartUtc || body.actualEndUtc) {
-      await guardGaps({
+      await guardGaps(org, {
         windowStart: shift.startUtc.getTime() - DAY,
         windowEnd: shift.endUtc.getTime() + DAY,
         force: force(req.query.force),
@@ -263,6 +293,7 @@ scheduleRouter.post(
     }
     const a = await prisma.assignment.create({
       data: {
+        organizationId: org.organizationId,
         shiftId: shift.id,
         workerId: body.workerId,
         actualStartUtc: body.actualStartUtc ?? null,
@@ -271,8 +302,8 @@ scheduleRouter.post(
       },
       include: { worker: true, shift: true },
     });
-    await audit(req.user, 'assignment.create', 'Assignment', a.id, `Assigned ${a.worker.name} to ${shift.name} (${shift.localDate})`, undefined, a);
-    await notifyWorker('ASSIGNED', a.worker, shift);
+    await audit(org, 'assignment.create', 'Assignment', a.id, `Assigned ${a.worker.name} to ${shift.name} (${shift.localDate})`, undefined, a);
+    await notifyWorker(org, 'ASSIGNED', a.worker, shift);
     res.status(201).json({ assignment: a, warnings: issues.filter((i) => i.severity === 'warning') });
   }),
 );
@@ -280,15 +311,15 @@ scheduleRouter.post(
 scheduleRouter.patch(
   '/assignments/:id',
   ah(async (req, res) => {
-    const before = await prisma.assignment.findUnique({ where: { id: req.params.id }, include: { worker: true, shift: true } });
-    if (!before) throw new HttpError(404, 'Assignment not found');
+    const org = req.user!;
+    const before = await getAssignment(org, req.params.id);
     const body = timesSchema.extend({ workerId: z.string().optional() }).parse(req.body);
     const next = {
       workerId: body.workerId ?? before.workerId,
       actualStartUtc: body.actualStartUtc === undefined ? before.actualStartUtc : body.actualStartUtc,
       actualEndUtc: body.actualEndUtc === undefined ? before.actualEndUtc : body.actualEndUtc,
     };
-    const issues = await validateFor({
+    const issues = await validateFor(org, {
       workerId: next.workerId,
       shiftId: before.shiftId,
       actualStart: next.actualStartUtc,
@@ -297,7 +328,7 @@ scheduleRouter.patch(
     });
     assertNoErrors(issues);
     const oldIv = effectiveInterval(toTimes(before));
-    await guardGaps({
+    await guardGaps(org, {
       windowStart: Math.min(oldIv.start, next.actualStartUtc?.getTime() ?? oldIv.start) - DAY,
       windowEnd: Math.max(oldIv.end, next.actualEndUtc?.getTime() ?? oldIv.end) + DAY,
       force: force(req.query.force),
@@ -309,9 +340,9 @@ scheduleRouter.patch(
       data: { ...next, earlyStartReason: body.earlyStartReason ?? before.earlyStartReason },
       include: { worker: true, shift: true },
     });
-    await audit(req.user, 'assignment.update', 'Assignment', a.id, `Updated ${a.worker.name} on ${a.shift.name} (${a.shift.localDate})`, before, a);
-    await notifyWorker(before.workerId === a.workerId ? 'CHANGED' : 'ASSIGNED', a.worker, a.shift);
-    if (before.workerId !== a.workerId) await notifyWorker('UNASSIGNED', before.worker, a.shift);
+    await audit(org, 'assignment.update', 'Assignment', a.id, `Updated ${a.worker.name} on ${a.shift.name} (${a.shift.localDate})`, before, a);
+    await notifyWorker(org, before.workerId === a.workerId ? 'CHANGED' : 'ASSIGNED', a.worker, a.shift);
+    if (before.workerId !== a.workerId) await notifyWorker(org, 'UNASSIGNED', before.worker, a.shift);
     res.json({ assignment: a, warnings: issues.filter((i) => i.severity === 'warning') });
   }),
 );
@@ -319,20 +350,20 @@ scheduleRouter.patch(
 scheduleRouter.delete(
   '/assignments/:id',
   ah(async (req, res) => {
-    const before = await prisma.assignment.findUnique({ where: { id: req.params.id }, include: { worker: true, shift: true } });
-    if (!before) throw new HttpError(404, 'Assignment not found');
+    const org = req.user!;
+    const before = await getAssignment(org, req.params.id);
     const iv = effectiveInterval(toTimes(before));
-    await guardGaps({
+    await guardGaps(org, {
       windowStart: iv.start - DAY,
       windowEnd: iv.end + DAY,
       force: force(req.query.force),
       apply: (list) => list.filter((a) => a.id !== before.id),
     });
     await prisma.assignment.delete({ where: { id: before.id } });
-    await audit(req.user, 'assignment.delete', 'Assignment', before.id, `Unassigned ${before.worker.name} from ${before.shift.name} (${before.shift.localDate})`, before);
-    await notifyWorker('UNASSIGNED', before.worker, before.shift);
+    await audit(org, 'assignment.delete', 'Assignment', before.id, `Unassigned ${before.worker.name} from ${before.shift.name} (${before.shift.localDate})`, before);
+    await notifyWorker(org, 'UNASSIGNED', before.worker, before.shift);
     const remaining = await prisma.assignment.count({ where: { shiftId: before.shiftId, status: 'ASSIGNED' } });
-    if (!remaining) await notifyOpenShift(before.shift, `${before.worker.name} was unassigned`);
+    if (!remaining) await notifyOpenShift(org, before.shift, `${before.worker.name} was unassigned`);
     res.status(204).end();
   }),
 );
@@ -342,31 +373,31 @@ scheduleRouter.post(
   '/assignments/:id/callout',
   ah(async (req, res) => {
     const { reason } = z.object({ reason: z.string().max(200).default('') }).parse(req.body ?? {});
-    const before = await prisma.assignment.findUnique({ where: { id: req.params.id }, include: { worker: true, shift: true } });
-    if (!before) throw new HttpError(404, 'Assignment not found');
+    const org = req.user!;
+    const before = await getAssignment(org, req.params.id);
     const a = await prisma.assignment.update({
       where: { id: before.id },
       data: { status: 'CALLED_OUT', calloutReason: reason },
       include: { worker: true, shift: true },
     });
-    await audit(req.user, 'assignment.callout', 'Assignment', a.id, `${a.worker.name} called out of ${a.shift.name} (${a.shift.localDate})${reason ? ': ' + reason : ''}`, before, a);
-    await notifyWorker('CALLOUT', a.worker, a.shift, reason);
-    await notifyOpenShift(a.shift, `${a.worker.name} called out`);
+    await audit(org, 'assignment.callout', 'Assignment', a.id, `${a.worker.name} called out of ${a.shift.name} (${a.shift.localDate})${reason ? ': ' + reason : ''}`, before, a);
+    await notifyWorker(org, 'CALLOUT', a.worker, a.shift, reason);
+    await notifyOpenShift(org, a.shift, `${a.worker.name} called out`);
 
-    const [workers, rules] = await Promise.all([loadWorkers(), getRules()]);
-    const all = (await loadAssignments(new Date(a.shift.startUtc.getTime() - 8 * DAY), new Date(a.shift.endUtc.getTime() + 8 * DAY))).map(toTimes);
+    const [workers, rules] = await Promise.all([loadWorkers(org), getRules(org)]);
+    const all = (await loadAssignments(org, new Date(a.shift.startUtc.getTime() - 8 * DAY), new Date(a.shift.endUtc.getTime() + 8 * DAY))).map(toTimes);
     const replacements = rankCandidates(
       { id: a.shiftId, start: a.shift.startUtc, end: a.shift.endUtc },
       workers.filter((w) => w.active).map(toProfile),
       all,
       rules,
-      config.tz,
+      org.tz,
       [a.workerId],
     );
     // Offer the open shift to the top 3 eligible replacements (stubbed SMS/email).
     for (const r of replacements.filter((x) => x.eligible).slice(0, 3)) {
       const w = workers.find((x) => x.id === r.workerId)!;
-      await notifyWorker('OPEN', w, a.shift, 'Reply to your supervisor if you can cover.');
+      await notifyWorker(org, 'OPEN', w, a.shift, 'Reply to your supervisor if you can cover.');
     }
     res.json({ assignment: a, replacements });
   }),
@@ -376,23 +407,21 @@ scheduleRouter.post(
 scheduleRouter.post(
   '/assignments/swap',
   ah(async (req, res) => {
+    const org = req.user!;
     const { a: aId, b: bId } = z.object({ a: z.string(), b: z.string() }).parse(req.body);
-    const [a, b] = await Promise.all(
-      [aId, bId].map((id) => prisma.assignment.findUnique({ where: { id }, include: { worker: true, shift: true } })),
-    );
-    if (!a || !b) throw new HttpError(404, 'Assignment not found');
+    const [a, b] = await Promise.all([getAssignment(org, aId), getAssignment(org, bId)]);
     if (a.workerId === b.workerId) throw new HttpError(400, 'Both assignments belong to the same worker');
     const ignore = [a.id, b.id];
-    const issuesA = await validateFor({ workerId: b.workerId, shiftId: a.shiftId, ignoreAssignmentIds: ignore });
-    const issuesB = await validateFor({ workerId: a.workerId, shiftId: b.shiftId, ignoreAssignmentIds: ignore });
+    const issuesA = await validateFor(org, { workerId: b.workerId, shiftId: a.shiftId, ignoreAssignmentIds: ignore });
+    const issuesB = await validateFor(org, { workerId: a.workerId, shiftId: b.shiftId, ignoreAssignmentIds: ignore });
     assertNoErrors([...issuesA, ...issuesB]);
     await prisma.$transaction([
       prisma.assignment.update({ where: { id: a.id }, data: { workerId: b.workerId, actualStartUtc: null, actualEndUtc: null } }),
       prisma.assignment.update({ where: { id: b.id }, data: { workerId: a.workerId, actualStartUtc: null, actualEndUtc: null } }),
     ]);
-    await audit(req.user, 'assignment.swap', 'Assignment', `${a.id},${b.id}`, `Swapped ${a.worker.name} (${a.shift.name} ${a.shift.localDate}) with ${b.worker.name} (${b.shift.name} ${b.shift.localDate})`, { a, b });
-    await notifyWorker('CHANGED', a.worker, b.shift, 'Swap approved.');
-    await notifyWorker('CHANGED', b.worker, a.shift, 'Swap approved.');
+    await audit(org, 'assignment.swap', 'Assignment', `${a.id},${b.id}`, `Swapped ${a.worker.name} (${a.shift.name} ${a.shift.localDate}) with ${b.worker.name} (${b.shift.name} ${b.shift.localDate})`, { a, b });
+    await notifyWorker(org, 'CHANGED', a.worker, b.shift, 'Swap approved.');
+    await notifyWorker(org, 'CHANGED', b.worker, a.shift, 'Swap approved.');
     res.json({ ok: true, warnings: [...issuesA, ...issuesB].filter((i) => i.severity === 'warning') });
   }),
 );

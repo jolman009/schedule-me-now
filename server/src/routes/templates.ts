@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { CoverageHours, assertValidCoverageHours, computeCrossesMidnight, parseHHMM, validateTemplates } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
-import { getCoverageHours, saveCoverageHours, toTemplateDef } from '../schedule';
+import { getCoverageHours, saveCoverageHours, toTemplateDef, type Org } from '../schedule';
 
 export const templatesRouter = Router();
 templatesRouter.use(requireAuth, requireSupervisor);
@@ -38,26 +38,44 @@ const coverageHoursSchema = z.discriminatedUnion('mode', [
   }),
 ]);
 
-/** Everything the Templates page needs, plus the result of checking templates against the coverage hours. */
-async function templatesStatus() {
-  const [all, coverageHours, positions] = await Promise.all([
-    prisma.shiftTemplate.findMany({ orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }] }),
-    getCoverageHours(),
-    prisma.position.findMany({ orderBy: { name: 'asc' } }),
-  ]);
-  return { templates: all, coverageHours, positions, chain: validateTemplates(all.map(toTemplateDef), coverageHours) };
+/** A template in this business, or 404. */
+async function getTemplate(org: Org, id: string) {
+  const t = await prisma.shiftTemplate.findFirst({ where: { id, organizationId: org.organizationId } });
+  if (!t) throw new HttpError(404, 'Template not found');
+  return t;
 }
 
-async function assertPosition(positionId: string | null | undefined) {
-  if (positionId && !(await prisma.position.findUnique({ where: { id: positionId } }))) {
+/** A position in this business, or 404 (also for ids that belong to another business). */
+async function getPosition(org: Org, id: string) {
+  const p = await prisma.position.findFirst({ where: { id, organizationId: org.organizationId } });
+  if (!p) throw new HttpError(404, 'Position not found');
+  return p;
+}
+
+/** A template may only point at one of this business's own positions. */
+async function assertPosition(org: Org, positionId: string | null | undefined) {
+  if (positionId && !(await prisma.position.findFirst({ where: { id: positionId, organizationId: org.organizationId } }))) {
     throw new HttpError(400, 'Unknown position');
   }
 }
 
+/** Everything the Templates page needs, plus the result of checking templates against the coverage hours. */
+async function templatesStatus(org: Org) {
+  const [all, coverageHours, positions] = await Promise.all([
+    prisma.shiftTemplate.findMany({
+      where: { organizationId: org.organizationId },
+      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+    }),
+    getCoverageHours(org),
+    prisma.position.findMany({ where: { organizationId: org.organizationId }, orderBy: { name: 'asc' } }),
+  ]);
+  return { templates: all, coverageHours, positions, chain: validateTemplates(all.map(toTemplateDef), coverageHours) };
+}
+
 templatesRouter.get(
   '/',
-  ah(async (_req, res) => {
-    res.json(await templatesStatus());
+  ah(async (req, res) => {
+    res.json(await templatesStatus(req.user!));
   }),
 );
 
@@ -65,16 +83,17 @@ templatesRouter.get(
 templatesRouter.put(
   '/coverage-hours',
   ah(async (req, res) => {
+    const org = req.user!;
     const hours = coverageHoursSchema.parse(req.body) as CoverageHours;
     try {
       assertValidCoverageHours(hours);
     } catch (e) {
       throw new HttpError(400, (e as Error).message);
     }
-    const before = await getCoverageHours();
-    await saveCoverageHours(hours);
+    const before = await getCoverageHours(org);
+    await saveCoverageHours(org, hours);
     await audit(
-      req.user,
+      org,
       'settings.coverageHours',
       'Setting',
       'coverageHours',
@@ -82,7 +101,7 @@ templatesRouter.put(
       before,
       hours,
     );
-    res.json(await templatesStatus());
+    res.json(await templatesStatus(org));
   }),
 );
 
@@ -93,29 +112,33 @@ const positionSchema = z.object({
   active: z.boolean().default(true),
 });
 
+const nameTaken = async (org: Org, name: string) =>
+  !!(await prisma.position.findFirst({ where: { organizationId: org.organizationId, name } }));
+
 templatesRouter.post(
   '/positions',
   ah(async (req, res) => {
+    const org = req.user!;
     const data = positionSchema.parse(req.body);
-    if (await prisma.position.findUnique({ where: { name: data.name } })) throw new HttpError(409, `A position named ${data.name} already exists`);
-    const p = await prisma.position.create({ data });
-    await audit(req.user, 'position.create', 'Position', p.id, `Created position ${p.name}`, undefined, p);
-    res.status(201).json(await templatesStatus());
+    if (await nameTaken(org, data.name)) throw new HttpError(409, `A position named ${data.name} already exists`);
+    const p = await prisma.position.create({ data: { ...data, organizationId: org.organizationId } });
+    await audit(org, 'position.create', 'Position', p.id, `Created position ${p.name}`, undefined, p);
+    res.status(201).json(await templatesStatus(org));
   }),
 );
 
 templatesRouter.put(
   '/positions/:id',
   ah(async (req, res) => {
-    const before = await prisma.position.findUnique({ where: { id: req.params.id } });
-    if (!before) throw new HttpError(404, 'Position not found');
+    const org = req.user!;
+    const before = await getPosition(org, req.params.id);
     const data = positionSchema.partial().parse(req.body);
-    if (data.name && data.name !== before.name && (await prisma.position.findUnique({ where: { name: data.name } }))) {
+    if (data.name && data.name !== before.name && (await nameTaken(org, data.name))) {
       throw new HttpError(409, `A position named ${data.name} already exists`);
     }
     const p = await prisma.position.update({ where: { id: before.id }, data });
-    await audit(req.user, 'position.update', 'Position', p.id, `Updated position ${p.name}`, before, p);
-    res.json(await templatesStatus());
+    await audit(org, 'position.update', 'Position', p.id, `Updated position ${p.name}`, before, p);
+    res.json(await templatesStatus(org));
   }),
 );
 
@@ -130,6 +153,7 @@ const withFlag = <T extends { startTime: string; durationMinutes: number }>(t: T
 templatesRouter.post(
   '/',
   ah(async (req, res) => {
+    const org = req.user!;
     const body = templateSchema
       .omit({ dayOfWeek: true })
       .extend({
@@ -138,39 +162,39 @@ templatesRouter.post(
       })
       .refine((b) => b.dayOfWeek || b.days, 'Choose at least one day')
       .parse(req.body);
-    await assertPosition(body.positionId);
+    await assertPosition(org, body.positionId);
     const { days, dayOfWeek, ...rest } = body;
     const list = [...new Set(days ?? [dayOfWeek!])].sort();
     for (const d of list) {
-      const t = await prisma.shiftTemplate.create({ data: withFlag({ ...rest, dayOfWeek: d }) });
-      await audit(req.user, 'template.create', 'ShiftTemplate', t.id, `Created template ${t.name}`, undefined, t);
+      const t = await prisma.shiftTemplate.create({ data: { ...withFlag({ ...rest, dayOfWeek: d }), organizationId: org.organizationId } });
+      await audit(org, 'template.create', 'ShiftTemplate', t.id, `Created template ${t.name}`, undefined, t);
     }
-    res.status(201).json(await templatesStatus());
+    res.status(201).json(await templatesStatus(org));
   }),
 );
 
 templatesRouter.put(
   '/:id',
   ah(async (req, res) => {
-    const before = await prisma.shiftTemplate.findUnique({ where: { id: req.params.id } });
-    if (!before) throw new HttpError(404, 'Template not found');
+    const org = req.user!;
+    const before = await getTemplate(org, req.params.id);
     const patch = templateSchema.partial().parse(req.body);
-    await assertPosition(patch.positionId);
+    await assertPosition(org, patch.positionId);
     const merged = { ...before, ...patch };
-    const { id: _id, updatedAt: _u, ...data } = withFlag(merged);
+    const { id: _id, updatedAt: _u, organizationId: _o, ...data } = withFlag(merged);
     const t = await prisma.shiftTemplate.update({ where: { id: before.id }, data });
-    await audit(req.user, 'template.update', 'ShiftTemplate', t.id, `Updated template ${t.name} (future weeks only)`, before, t);
-    res.json(await templatesStatus());
+    await audit(org, 'template.update', 'ShiftTemplate', t.id, `Updated template ${t.name} (future weeks only)`, before, t);
+    res.json(await templatesStatus(org));
   }),
 );
 
 templatesRouter.delete(
   '/:id',
   ah(async (req, res) => {
-    const before = await prisma.shiftTemplate.findUnique({ where: { id: req.params.id } });
-    if (!before) throw new HttpError(404, 'Template not found');
+    const org = req.user!;
+    const before = await getTemplate(org, req.params.id);
     await prisma.shiftTemplate.update({ where: { id: before.id }, data: { active: false } });
-    await audit(req.user, 'template.deactivate', 'ShiftTemplate', before.id, `Deactivated template ${before.name}`, before);
-    res.json(await templatesStatus());
+    await audit(org, 'template.deactivate', 'ShiftTemplate', before.id, `Deactivated template ${before.name}`, before);
+    res.json(await templatesStatus(org));
   }),
 );

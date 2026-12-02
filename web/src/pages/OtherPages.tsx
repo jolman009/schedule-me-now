@@ -1,55 +1,14 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
-import { EARLY_START_LABEL, addDays, fmtRange, weekStartMonday, WorkerWeekReport } from '@shift/core';
+import { EARLY_START_LABEL, WorkerWeekReport } from '@shift/core';
 import { api, downloadUrl, GapWithLabel } from '../api';
 import { useAuth } from '../auth';
 import type { RulesConfig, EarlyStartInfo } from '../types';
-import { SITE_TZ, calendarWeekRange, currentMonday, fmt, hours, scheduleWeekRange } from '../time';
+import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtRange, getTz, hours, scheduleWeekRange, weekStartOf } from '../time';
+import { WeekStartSelect } from '../components/WeekStartSelect';
 import { errorText, useUi } from '../components/ui';
-
-// ---------- Login ----------
-export function LoginPage() {
-  const { user, login } = useAuth();
-  const [email, setEmail] = useState('supervisor@example.com');
-  const [password, setPassword] = useState('password123');
-  const [error, setError] = useState('');
-  const [notice] = useState(() => {
-    try {
-      const r = sessionStorage.getItem('signed-out-reason');
-      sessionStorage.removeItem('signed-out-reason');
-      return r;
-    } catch {
-      return null;
-    }
-  });
-  if (user) return <Navigate to="/" replace />;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError('');
-    try {
-      await login(email, password);
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
-  return (
-    <div className="login card">
-      <h1>Sign in</h1>
-      {notice && <p className="issue warning" role="status">{notice}</p>}
-      <form onSubmit={submit}>
-        <div className="field"><label htmlFor="em">Email</label><input id="em" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} style={{ width: '100%' }} /></div>
-        <div className="field"><label htmlFor="pw">Password</label><input id="pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} style={{ width: '100%' }} /></div>
-        {error && <p className="issue error" role="alert">{error}</p>}
-        <button type="submit" style={{ width: '100%', justifyContent: 'center' }}>Sign in</button>
-      </form>
-      <p className="muted" style={{ fontSize: '0.9rem' }}>
-        Demo: <code>supervisor@example.com</code> (can edit) or a worker such as <code>ben@example.com</code> (read-only). Password <code>password123</code>.
-      </p>
-    </div>
-  );
-}
 
 // ---------- Reports ----------
 interface WeeklyReport {
@@ -59,7 +18,7 @@ interface WeeklyReport {
 
 export function ReportsPage() {
   const [params, setParams] = useSearchParams();
-  const week = weekStartMonday(params.get('week') ?? currentMonday(), SITE_TZ);
+  const week = weekStartOf(params.get('week') ?? currentWeekStart());
   const q = useQuery({ queryKey: ['report', week], queryFn: () => api<WeeklyReport>(`/reports/weekly?week=${week}`) });
   const r = q.data;
   const range = scheduleWeekRange(week);
@@ -143,6 +102,66 @@ export function ActivityPage() {
 }
 
 // ---------- Settings ----------
+/** Business name and time zone (every date and time in the app uses this zone). */
+function BusinessSettings() {
+  const { refreshMe } = useAuth();
+  const { toast } = useUi();
+  const q = useQuery({ queryKey: ['business'], queryFn: () => api<{ name: string; timezone: string; weekStartsOn: number }>('/admin/business') });
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const [timezone, setTimezone] = useState('');
+  const [weekStartsOn, setWeekStartsOn] = useState(1);
+  useEffect(() => {
+    if (q.data) {
+      setName(q.data.name);
+      setTimezone(q.data.timezone);
+      setWeekStartsOn(q.data.weekStartsOn);
+    }
+  }, [q.data]);
+  const zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [timezone];
+  if (!q.data) return <p>Loading…</p>;
+  const changed = name.trim() !== q.data.name || timezone !== q.data.timezone || weekStartsOn !== q.data.weekStartsOn;
+  const save = async () => {
+    try {
+      await api('/admin/business', { method: 'PUT', json: { name: name.trim(), timezone, weekStartsOn } });
+      await refreshMe(); // header name, time zone and week start update everywhere
+      await q.refetch();
+      await qc.invalidateQueries(); // weekly hours and reports follow the new week
+      toast('success', 'Business settings saved');
+    } catch (e) {
+      toast('error', errorText(e));
+    }
+  };
+  return (
+    <section className="card" style={{ maxWidth: 640, marginBottom: 16 }} aria-labelledby="biz-h">
+      <h2 id="biz-h" style={{ marginTop: 0 }}>Business</h2>
+      <div className="field">
+        <label htmlFor="biz-name">Business name</label>
+        <input id="biz-name" value={name} onChange={(e) => setName(e.target.value)} style={{ width: '100%' }} />
+      </div>
+      <div className="field">
+        <label htmlFor="biz-tz">Time zone</label>
+        <select id="biz-tz" value={timezone} onChange={(e) => setTimezone(e.target.value)} style={{ width: '100%' }}>
+          {(zones.includes(timezone) ? zones : [timezone, ...zones]).map((z) => (
+            <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>
+          ))}
+        </select>
+        <p className="muted" style={{ fontSize: '0.9rem', margin: '4px 0 0' }}>
+          Changing it moves how existing shifts are shown, not when they happen. Shifts generated afterwards follow the new zone.
+        </p>
+      </div>
+      <div className="field">
+        <label htmlFor="biz-week">Week starts on</label>
+        <WeekStartSelect id="biz-week" value={weekStartsOn} onChange={setWeekStartsOn} />
+        <p className="muted" style={{ fontSize: '0.9rem', margin: '4px 0 0' }}>
+          The first column of the calendar, and the 7 days used for weekly hours and overtime. Existing shifts stay where they are.
+        </p>
+      </div>
+      <button onClick={save} disabled={!changed || !name.trim()}>Save business settings</button>
+    </section>
+  );
+}
+
 export function SettingsPage() {
   const q = useQuery({ queryKey: ['settings'], queryFn: () => api<RulesConfig>('/admin/settings') });
   const [rules, setRules] = useState<RulesConfig | null>(null);
@@ -162,7 +181,9 @@ export function SettingsPage() {
   };
   return (
     <>
-      <h1>Validation rules</h1>
+      <h1>Settings</h1>
+      <BusinessSettings />
+      <h2>Validation rules</h2>
       <div className="card" style={{ maxWidth: 640 }}>
         <div className="field">
           <label htmlFor="gp">When a change would create a coverage gap</label>
@@ -200,7 +221,7 @@ interface MyAssignment {
 
 export function MyShiftsPage() {
   const [params, setParams] = useSearchParams();
-  const week = weekStartMonday(params.get('week') ?? currentMonday(), SITE_TZ);
+  const week = weekStartOf(params.get('week') ?? currentWeekStart());
   const range = calendarWeekRange(week);
   const q = useQuery({
     queryKey: ['me', week],
@@ -215,7 +236,7 @@ export function MyShiftsPage() {
         <button className="secondary" onClick={() => setParams({ week: addDays(week, 7) })}>Next →</button>
         <a className="btn secondary" href={downloadUrl('/reports/export/ics', range)}>Add to calendar (ICS)</a>
       </div>
-      <p className="muted">Read-only. Contact your supervisor to change a shift. Times are America/Chicago.</p>
+      <p className="muted">Read-only. Contact your supervisor to change a shift. Times are {getTz().replace(/_/g, ' ')}.</p>
       {list.length === 0 && <p>No shifts this week.</p>}
       <ul style={{ listStyle: 'none', padding: 0 }}>
         {list.map((a) => {
