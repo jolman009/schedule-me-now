@@ -55,6 +55,8 @@ export async function notifyWorker(org: Org, kind: NotificationKind, to: Recipie
 
 /** Tell this business's admins a shift is open (unfilled). */
 export async function notifyOpenShift(org: Org, shift: ShiftLike, reason: string) {
+  // A shift that has already ended (added for record keeping) isn't "open" for anyone to pick up.
+  if (new Date(shift.endUtc).getTime() <= Date.now()) return;
   const admins = await prisma.user.findMany({ where: { organizationId: org.organizationId, role: 'SUPERVISOR' } });
   const when = fmtRange(shift.startUtc, shift.endUtc, org.tz);
   for (const s of admins) {

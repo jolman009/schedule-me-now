@@ -5,10 +5,11 @@ import { DateTime } from 'luxon';
 
 import { api, downloadUrl } from '../api';
 import type { Coverage, Shift, Worker, ChainProblem } from '../types';
-import { addDays, calendarWeekRange, currentWeekStart, localDay, localWallToUtc, weekStartOf } from '../time';
+import { addDays, calendarWeekRange, currentWeekStart, localDay, localWallToUtc, todayLocal, weekStartOf } from '../time';
 import { WeekView } from '../components/WeekView';
 import { MonthView, monthGridRange } from '../components/MonthView';
 import { ShiftDialog } from '../components/ShiftDialog';
+import { AddShiftDialog } from '../components/AddShiftDialog';
 import { CoverageTimeline, EarlyStartList, GapAlerts, UnderstaffedAlerts } from '../components/Coverage';
 import { errorText, useUi } from '../components/ui';
 
@@ -18,6 +19,7 @@ export function SchedulePage() {
   const weekStart = weekStartOf(params.get('week') ?? currentWeekStart());
   const month = params.get('month') ?? localDay(weekStart).startOf('month').toISODate()!;
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const { toast } = useUi();
   const qc = useQueryClient();
 
@@ -72,7 +74,7 @@ export function SchedulePage() {
   const generate = async () => {
     try {
       const r = await api<{ created: number; chain: { ok: boolean; problems: ChainProblem[] } }>(`/weeks/${weekStart}/generate`, { method: 'POST' });
-      toast('success', `Created ${r.created} shifts from templates`);
+      toast('success', r.created ? `Created ${r.created} shifts from templates` : 'Every template shift is already on this week');
       if (!r.chain.ok) r.chain.problems.filter((p) => (p.severity ?? 'error') === 'error').forEach((p) => toast('warning', `Templates: ${p.message}`));
       qc.invalidateQueries();
     } catch (e) {
@@ -134,9 +136,14 @@ export function SchedulePage() {
       )}
 
       <div className="toolbar">
-        {view === 'week' && !weekHasShifts && !shifts.isLoading && (
-          <button onClick={generate}>Generate this week from templates</button>
+        {view === 'week' && !shifts.isLoading && (
+          // Generating skips shifts that already exist, so on a partly filled week it
+          // only adds the missing days (e.g. a day before the week start changed).
+          <button className={weekHasShifts ? 'secondary' : undefined} onClick={generate}>
+            {weekHasShifts ? 'Fill in missing shifts from templates' : 'Generate this week from templates'}
+          </button>
         )}
+        <button className="secondary" onClick={() => setAdding(true)}>Add a shift</button>
         <a className="btn secondary" href={downloadUrl('/reports/export/pdf', exportRange)}>Export PDF</a>
         <a className="btn secondary" href={downloadUrl('/reports/export/csv', exportRange)}>Export CSV</a>
         <a className="btn secondary" href={downloadUrl('/reports/export/ics', exportRange)}>Export ICS</a>
@@ -185,6 +192,18 @@ export function SchedulePage() {
 
       {coverage.data && measureRange && <EarlyStartList coverage={coverage.data} />}
 
+      {adding && (
+        <AddShiftDialog
+          defaultDate={view === 'week' && (todayLocal() < weekStart || todayLocal() >= addDays(weekStart, 7)) ? weekStart : todayLocal()}
+          onClose={() => setAdding(false)}
+          onCreated={(s) => {
+            setAdding(false);
+            // Jump to the week the shift is in, then open it so workers can be added.
+            setParams({ view: 'week', week: weekStartOf(s.localDate) });
+            setOpenShiftId(s.id);
+          }}
+        />
+      )}
       {openShift && <ShiftDialog shift={openShift} allShifts={shifts.data ?? []} onClose={() => setOpenShiftId(null)} />}
     </>
   );

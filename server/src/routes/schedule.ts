@@ -5,6 +5,7 @@ import {
   effectiveInterval,
   hasErrors,
   rankCandidates,
+  relaxForEndedShift,
   validateActualTimes,
   validateAssignment,
   weekStartOf,
@@ -96,7 +97,8 @@ async function validateFor(org: Org, params: {
       message: `${shift.name} needs ${shift.headcount} ${shift.headcount === 1 ? 'person' : 'people'} and already has ${others.length}`,
     });
   }
-  return issues;
+  // Recording who worked a shift that has already ended: planning rules only warn.
+  return shift.endUtc.getTime() <= Date.now() ? relaxForEndedShift(issues) : issues;
 }
 
 function assertNoErrors(issues: Issue[]) {
@@ -247,7 +249,13 @@ scheduleRouter.get(
       org.tz,
       onShift,
     );
-    res.json(ranked);
+    if (shift.endUtc.getTime() > Date.now()) return void res.json(ranked);
+    // A shift that has already ended: anyone who could have worked it can be recorded on it.
+    const relaxed = ranked.map((r) => {
+      const issues = relaxForEndedShift(r.issues);
+      return { ...r, issues, eligible: !hasErrors(issues) };
+    });
+    res.json(relaxed.sort((a, b) => Number(b.eligible) - Number(a.eligible) || b.score - a.score));
   }),
 );
 

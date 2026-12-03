@@ -192,6 +192,16 @@ export function isWithinAvailability(
   return remaining.every((r) => r.end - r.start <= 0);
 }
 
+/**
+ * Planning rules describe what *should* happen. When recording who actually worked a
+ * shift that has already ended they only warn; a duplicate, an inactive worker or a
+ * clash with another shift still block.
+ */
+const PLANNING_RULES: ReadonlySet<IssueCode> = new Set<IssueCode>(['TIME_OFF', 'UNAVAILABLE', 'MIN_REST', 'OVERTIME', 'MAX_HOURS', 'CONSECUTIVE_NIGHTS']);
+export function relaxForEndedShift(issues: Issue[]): Issue[] {
+  return issues.map((i) => (i.severity === 'error' && PLANNING_RULES.has(i.code) ? { ...i, severity: 'warning' as const } : i));
+}
+
 /** Validate putting `worker` on `shift`. Errors block; warnings are shown but allowed. */
 export function validateAssignment(input: ValidateInput): Issue[] {
   const rules = input.rules ?? DEFAULT_RULES;
