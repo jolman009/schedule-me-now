@@ -1,4 +1,4 @@
-import type { CoverageResult, CoverageHours, EarlyStartInfo, RankedCandidate, RulesConfig, ChainProblem } from '@shift/core';
+import type { AssignmentPay, CoverageResult, CoverageHours, EarlyStartInfo, RankedCandidate, RulesConfig, ChainProblem } from '@shift/core';
 import type { GapWithLabel } from './api';
 
 export interface User {
@@ -30,6 +30,22 @@ export interface Worker {
   timeOff: { id: string; startUtc: string; endUtc: string; reason: string }[];
   /** The worker's sign-in (invited by email), if they have one. */
   user?: { email: string } | null;
+  /** Hourly wage in effect today (admins only). */
+  wage?: WageRate | null;
+  /** Every wage with its start date, newest first. */
+  wageHistory?: WageRate[];
+}
+
+export interface WageRate {
+  id: string;
+  cents: number;
+  effectiveFrom: string;
+}
+
+export interface Holiday {
+  id: string;
+  date: string;
+  name: string;
 }
 
 export interface Template {
@@ -75,6 +91,8 @@ export interface Assignment {
   earlyStartReason: string;
   calloutReason: string;
   worker: Worker;
+  /** Earnings for this person on this shift (admins only; null when not working it). */
+  pay?: AssignmentPay | null;
 }
 
 export interface Shift {
@@ -91,6 +109,10 @@ export interface Shift {
   headcount: number;
   breakMinutes: number;
   assignments: Assignment[];
+  /** Earnings of everyone on the shift, in cents (null when nobody on it has a wage). */
+  payCents?: number | null;
+  /** Someone on the shift has no wage set. */
+  missingWage?: boolean;
 }
 
 export type Coverage = Omit<CoverageResult, 'gaps'> & {

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { WEEKDAY_NAMES } from '@shift/core';
+import { WEEKDAY_NAMES, formatMoney } from '@shift/core';
 import { api } from '../api';
 import type { Worker } from '../types';
-import { fmt, fromInputValue } from '../time';
+import { fmt, fromInputValue, todayLocal } from '../time';
+import { DateTime } from 'luxon';
 import { Modal, errorText, useGapGuard, useUi } from '../components/ui';
 
 const blank: Omit<Worker, 'id' | 'timeOff'> = {
@@ -25,13 +26,14 @@ export function WorkersPage() {
       <div className="table-wrap">
         <table>
           <thead>
-            <tr><th>Name</th><th>Contact</th><th>Max h/week</th><th>Availability</th><th>Time off</th><th>Status</th><th>Sign-in</th><th><span className="sr-only">Actions</span></th></tr>
+            <tr><th>Name</th><th>Contact</th><th>Hourly wage</th><th>Max h/week</th><th>Availability</th><th>Time off</th><th>Status</th><th>Sign-in</th><th><span className="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
             {(workers.data ?? []).map((w) => (
               <tr key={w.id}>
                 <td><span aria-hidden="true" style={{ display: 'inline-block', width: 14, height: 14, background: w.color, border: '1px solid #111', marginRight: 6 }} />{w.name}</td>
                 <td>{w.phone}<br />{w.email}</td>
+                <td>{w.wage ? formatMoney(w.wage.cents) : <span className="muted">Not set</span>}</td>
                 <td>{w.maxWeeklyHours}</td>
                 <td>{w.availability.length ? w.availability.map((a) => `${WEEKDAY_NAMES[a.dayOfWeek].slice(0, 3)} ${a.startTime}–${a.endTime}`).join(', ') : 'Any time'}</td>
                 <td>{w.timeOff.length ? w.timeOff.map((t) => `${fmt(t.startUtc, 'LLL d')}–${fmt(t.endUtc, 'LLL d')} ${t.reason}`).join('; ') : '—'}</td>
@@ -78,6 +80,23 @@ function WorkerForm({ worker, onClose }: { worker: Partial<Worker>; onClose: () 
   const { toast } = useUi();
   const set = (patch: Partial<Worker>) => setW((x) => ({ ...x, ...patch }));
   const avail = w.availability ?? [];
+  const currentWage = worker.wage ? (worker.wage.cents / 100).toFixed(2) : '';
+  const [wage, setWage] = useState(currentWage);
+  const [wageFrom, setWageFrom] = useState(todayLocal());
+  const [history, setHistory] = useState(worker.wageHistory ?? []);
+  const wageChanged = wage.trim() !== '' && wage.trim() !== currentWage;
+  const wageValid = wage.trim() === '' || (Number.isFinite(Number(wage)) && Number(wage) >= 0);
+
+  const removeWage = async (id: string) => {
+    try {
+      await api(`/workers/${w.id}/wages/${id}`, { method: 'DELETE' });
+      setHistory((h) => h.filter((x) => x.id !== id));
+      qc.invalidateQueries();
+      toast('success', 'Wage removed');
+    } catch (e) {
+      toast('error', errorText(e));
+    }
+  };
 
   const save = async () => {
     setBusy(true);
@@ -86,7 +105,10 @@ function WorkerForm({ worker, onClose }: { worker: Partial<Worker>; onClose: () 
         name: w.name, phone: w.phone, email: w.email, maxWeeklyHours: Number(w.maxWeeklyHours), color: w.color, active: w.active, notes: w.notes,
         availability: avail.map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek: Number(dayOfWeek), startTime, endTime })),
       };
-      await api(w.id ? `/workers/${w.id}` : '/workers', { method: w.id ? 'PUT' : 'POST', json: body });
+      const saved = await api<Worker>(w.id ? `/workers/${w.id}` : '/workers', { method: w.id ? 'PUT' : 'POST', json: body });
+      if (wageChanged) {
+        await api(`/workers/${saved.id}/wage`, { method: 'PUT', json: { hourlyRate: Number(wage), effectiveFrom: wageFrom } });
+      }
       toast('success', 'Worker saved');
       qc.invalidateQueries();
       onClose();
@@ -125,6 +147,38 @@ function WorkerForm({ worker, onClose }: { worker: Partial<Worker>; onClose: () 
           </select>
         </div>
       </div>
+
+      <h3>Pay</h3>
+      <div className="grid-2">
+        <div className="field">
+          <label htmlFor="ww">Hourly wage ($)</label>
+          <input id="ww" type="number" inputMode="decimal" min={0} step="0.01" value={wage} placeholder="e.g. 18.50" onChange={(e) => setWage(e.target.value)} />
+        </div>
+        {wageChanged && (
+          <div className="field">
+            <label htmlFor="wwf">{currentWage ? 'New wage starts' : 'Wage starts'}</label>
+            <input id="wwf" type="date" value={wageFrom} onChange={(e) => setWageFrom(e.target.value)} required />
+          </div>
+        )}
+      </div>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Only admins see wages. Overtime and holiday hours are paid at time and a half. A new wage applies to shifts from its start date
+        on; earlier shifts keep the wage they were worked at.
+      </p>
+      {history.length > 1 || history.some((h) => h.effectiveFrom > todayLocal()) ? (
+        <details>
+          <summary>Wage history</summary>
+          <ul>
+            {history.map((h) => (
+              <li key={h.id}>
+                {formatMoney(h.cents)}/h from {DateTime.fromISO(h.effectiveFrom).toFormat('LLL d, yyyy')}
+                {h.effectiveFrom > todayLocal() && <span className="badge warn" style={{ marginLeft: 6 }}>Upcoming</span>}{' '}
+                <button className="small secondary" onClick={() => removeWage(h.id)} aria-label={`Remove wage from ${h.effectiveFrom}`}>Remove</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
 
       <h3>Weekly availability</h3>
       <p className="muted">Leave empty for "available any time". An end time earlier than the start runs past midnight (e.g. 20:00–09:00).</p>
@@ -168,7 +222,7 @@ function WorkerForm({ worker, onClose }: { worker: Partial<Worker>; onClose: () 
       )}
 
       <div className="row" style={{ marginTop: 16 }}>
-        <button onClick={save} disabled={busy || !w.name}>Save worker</button>
+        <button onClick={save} disabled={busy || !w.name || !wageValid}>Save worker</button>
         <button className="secondary" onClick={onClose}>Cancel</button>
       </div>
     </Modal>

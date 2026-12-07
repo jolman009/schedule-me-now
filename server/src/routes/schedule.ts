@@ -21,6 +21,7 @@ import {
   guardGaps,
   loadAssignments,
   loadWorkers,
+  payFor,
   toProfile,
   toTimes,
 } from '../schedule';
@@ -120,7 +121,21 @@ scheduleRouter.get(
       include: { template: true, assignments: { include: { worker: true }, orderBy: { createdAt: 'asc' } } },
       orderBy: { startUtc: 'asc' },
     });
-    res.json(shifts);
+    // Earnings per person on the shift (this router is admin-only, so wages never reach workers).
+    const pay = await payFor(req.user!, from, to);
+    res.json(
+      shifts.map((s) => {
+        const assignments = s.assignments.map((a) => ({ ...a, pay: pay.get(a.id) ?? null }));
+        const paid = assignments.map((a) => a.pay).filter((p) => p != null);
+        return {
+          ...s,
+          assignments,
+          // Total for the people on the shift; null when nobody on it has a wage set.
+          payCents: paid.some((p) => p.cents != null) ? paid.reduce((sum, p) => sum + (p.cents ?? 0), 0) : null,
+          missingWage: paid.some((p) => p.cents == null),
+        };
+      }),
+    );
   }),
 );
 

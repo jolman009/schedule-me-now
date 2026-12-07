@@ -32,6 +32,8 @@ model Organization {
   notifications Notification[]
   settings      Setting[]
   positions     Position[]
+  wageRates     WageRate[]
+  holidays      Holiday[]
 }
 
 /// A person who can sign in. Sign-in itself is handled by Supabase Auth;
@@ -74,6 +76,7 @@ model Worker {
   availability   Availability[]
   timeOff        TimeOff[]
   assignments    Assignment[]
+  wageRates      WageRate[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -227,4 +230,31 @@ model Setting {
   value          String // JSON
 
   @@id([organizationId, key])
+}
+
+/// A worker's hourly wage from a local date on (until the next row). Keeping the history
+/// means a raise never changes what past shifts earned. Admins only.
+model WageRate {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workerId       String
+  worker         Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  cents          Int
+  effectiveFrom  String // YYYY-MM-DD, business local date
+  createdAt      DateTime     @default(now())
+
+  @@unique([workerId, effectiveFrom])
+  @@index([organizationId])
+}
+
+/// A paid holiday (time and a half), local date. New businesses start with the US federal holidays.
+model Holiday {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  date           String // YYYY-MM-DD
+  name           String
+
+  @@unique([organizationId, date])
 }

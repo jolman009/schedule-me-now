@@ -265,3 +265,5 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 .how { margin-top: 40px; max-width: 760px; }
 .how ol { padding-left: 22px; line-height: 1.7; font-size: 1.05rem; }
 .landing-footer { text-align: center; padding: 24px 16px; border-top: 1px solid var(--surface-2); }
+.pay { white-space: nowrap; font-weight: 600; }
+.shift-block .pay .badge { padding: 0 4px; font-size: 0.7rem; }

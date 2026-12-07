@@ -12,7 +12,7 @@
  * They can't sign in to a real Supabase project.
  */
 import { PrismaClient } from '@prisma/client';
-import { DEFAULT_RULES, DEFAULT_SHIFT_TEMPLATES, SITE_TZ, addDays, generateWeek, localWallToUtc, weekStartMonday } from '@shift/core';
+import { DEFAULT_RULES, DEFAULT_SHIFT_TEMPLATES, SITE_TZ, addDays, generateWeek, localWallToUtc, usFederalHolidays, weekStartMonday } from '@shift/core';
 
 const prisma = new PrismaClient();
 const tz = process.env.SITE_TZ ?? SITE_TZ;
@@ -75,6 +75,10 @@ async function main() {
   const org = await prisma.organization.create({ data: { id: DEMO_ORG_ID, name: 'Demo Business', timezone: tz, weekStartsOn: 1 } });
   const organizationId = org.id;
   await prisma.setting.create({ data: { organizationId, key: 'rules', value: JSON.stringify(DEFAULT_RULES) } });
+  const year = new Date().getFullYear();
+  await prisma.holiday.createMany({
+    data: [year - 1, year, year + 1].flatMap(usFederalHolidays).map((h) => ({ ...h, organizationId })),
+  });
 
   for (const t of DEFAULT_SHIFT_TEMPLATES) {
     await prisma.shiftTemplate.create({
@@ -124,6 +128,8 @@ async function main() {
         color: w.color,
         maxWeeklyHours: w.maxWeeklyHours,
         availability: { create: w.availability },
+        // Hourly wages for the demo ($18.00, $18.50, … by roster order).
+        wageRates: { create: { organizationId, cents: 1800 + 50 * WORKERS.indexOf(w), effectiveFrom: '2020-01-01' } },
       },
     });
     workerIds[w.key] = worker.id;

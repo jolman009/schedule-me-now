@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { IANAZone } from 'luxon';
+import { usFederalHolidays } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
 import { getRules, saveRules } from '../schedule';
 import { getAuthAdmin, supabaseConfig } from '../supabase';
@@ -65,6 +66,60 @@ adminRouter.put(
     await saveRules(org, rules);
     await audit(org, 'settings.update', 'Setting', 'rules', 'Updated validation rules', before, rules);
     res.json(rules);
+  }),
+);
+
+// ---------- paid holidays (time and a half) ----------
+const holidayDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const listHolidays = (organizationId: string) => prisma.holiday.findMany({ where: { organizationId }, orderBy: { date: 'asc' } });
+
+adminRouter.get(
+  '/holidays',
+  ah(async (req, res) => {
+    res.json(await listHolidays(req.user!.organizationId));
+  }),
+);
+
+/** Add a holiday, or rename the one already on that date. */
+adminRouter.post(
+  '/holidays',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const { date, name } = z.object({ date: holidayDate, name: z.string().trim().min(1).max(60) }).parse(req.body);
+    const h = await prisma.holiday.upsert({
+      where: { organizationId_date: { organizationId: org.organizationId, date } },
+      create: { organizationId: org.organizationId, date, name },
+      update: { name },
+    });
+    await audit(org, 'holiday.save', 'Holiday', h.id, `Holiday ${date}: ${name}`, undefined, h);
+    res.status(201).json(await listHolidays(org.organizationId));
+  }),
+);
+
+/** Add the US federal holidays for a year (skips dates already on the list). */
+adminRouter.post(
+  '/holidays/us',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const { year } = z.object({ year: z.number().int().min(2000).max(2100) }).parse(req.body);
+    const r = await prisma.holiday.createMany({
+      data: usFederalHolidays(year).map((h) => ({ ...h, organizationId: org.organizationId })),
+      skipDuplicates: true,
+    });
+    await audit(org, 'holiday.us', 'Holiday', String(year), `Added ${r.count} US holidays for ${year}`);
+    res.status(201).json(await listHolidays(org.organizationId));
+  }),
+);
+
+adminRouter.delete(
+  '/holidays/:id',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const h = await prisma.holiday.findFirst({ where: { id: req.params.id, organizationId: org.organizationId } });
+    if (!h) throw new HttpError(404, 'Holiday not found');
+    await prisma.holiday.delete({ where: { id: h.id } });
+    await audit(org, 'holiday.remove', 'Holiday', h.id, `Removed holiday ${h.date} (${h.name})`, h);
+    res.json(await listHolidays(org.organizationId));
   }),
 );
 

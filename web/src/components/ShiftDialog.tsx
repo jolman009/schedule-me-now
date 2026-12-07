@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { EARLY_START_LABEL, minutesBetween } from '@shift/core';
+import { EARLY_START_LABEL, PREMIUM_MULTIPLIER, formatMoney, minutesBetween } from '@shift/core';
+import type { AssignmentPay } from '@shift/core';
 import { api } from '../api';
 import type { Issue } from '@shift/core';
 import type { Assignment, RankedCandidate, Shift } from '../types';
@@ -107,7 +108,7 @@ export function ShiftDialog({ shift, allShifts, onClose }: Props) {
         </div>
       )}
 
-      <h3>On this shift</h3>
+      <h3>On this shift{shift.payCents != null && <span className="muted" style={{ fontWeight: 'normal' }}> · {formatMoney(shift.payCents)} total</span>}</h3>
       {active.length === 0 && <p className="muted">No one yet.</p>}
       {active.map((a) => (
         <AssignmentEditor key={a.id} a={a} shift={shift} allShifts={allShifts} busy={busy} run={run} guard={guard} onReplacements={setReplacements} />
@@ -193,6 +194,7 @@ function AssignmentEditor({ a, shift, allShifts, busy, run, guard, onReplacement
         <strong>{a.worker.name}</strong>
         {early > 0 && <span className="badge early">⏰ {hours(early)} {EARLY_START_LABEL}</span>}
       </div>
+      <PayLine pay={a.pay} />
       {early > 0 && (
         <p className="muted" style={{ margin: '4px 0' }}>
           Starts {fmtRange(new Date(a.actualStartUtc!), new Date(shift.startUtc))} — planned handoff overlap with the previous worker, not a conflict.
@@ -315,5 +317,29 @@ function ShiftTimesEditor({ shift, busy, run, guard }: { shift: Shift; busy: boo
         </button>
       </div>
     </details>
+  );
+}
+
+/** "8h × $21.50 = $172.00", with the time-and-a-half part spelled out. Admins only. */
+function PayLine({ pay }: { pay?: AssignmentPay | null }) {
+  if (!pay) return null;
+  const h = (n: number) => `${Math.round(n * 100) / 100}h`;
+  if (pay.rateCents == null) {
+    return <p className="muted" style={{ margin: '4px 0' }}>{h(pay.hours)} paid · no hourly wage set (add one on the Workers page)</p>;
+  }
+  const why = [pay.overtimeHours > 0 && `${h(pay.overtimeHours)} overtime`, pay.holidayHours > 0 && `${h(pay.holidayHours)} holiday`].filter(Boolean).join(', ');
+  return (
+    <p style={{ margin: '4px 0' }}>
+      <strong>{formatMoney(pay.cents!)}</strong>{' '}
+      <span className="muted">
+        {' · '}
+        {[
+          (pay.regularHours > 0 || pay.premiumHours === 0) && `${h(pay.regularHours)} × ${formatMoney(pay.rateCents)}`,
+          pay.premiumHours > 0 && `${h(pay.premiumHours)} × ${formatMoney(Math.round(pay.rateCents * PREMIUM_MULTIPLIER))} (${why})`,
+        ]
+          .filter(Boolean)
+          .join(' + ')}
+      </span>
+    </p>
   );
 }

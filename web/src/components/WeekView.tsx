@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EARLY_START_LABEL, DaySegment } from '@shift/core';
+import { EARLY_START_LABEL, DaySegment, formatMoney } from '@shift/core';
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
 import { addDays, dstDayLabel, fmtRange, hours, inTz, localDay, splitByLocalDay, todayLocal } from '../time';
@@ -108,6 +108,7 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onDropWorke
                         {inTz(s.endUtc).toFormat('h:mma')}
                         {p.continuesToNextDay && <span className="cont"> · continues →</span>}
                         {s.assignments.some((a) => a.status === 'CALLED_OUT') && <span className="cont"> · call-out</span>}
+                        {!p.continuesFromPrevDay && <ShiftPay shift={s} />}
                       </button>
                     );
                   }),
@@ -181,6 +182,7 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onDropWorke
                       &nbsp;· {s.name}: {fmtRange(new Date(s.startUtc), new Date(s.endUtc))}
                       {p.continuesFromPrevDay && ' (continued from previous day)'}
                       {p.continuesToNextDay && ' (continues to next day)'}
+                      {!p.continuesFromPrevDay && <ShiftPay shift={s} />}
                     </button>
                   </div>
                 );
@@ -190,5 +192,18 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onDropWorke
         })}
       </div>
     </>
+  );
+}
+
+/** Earnings for everyone on the shift, e.g. "$172.00 · 1.5×" (admins only; the API sends it only to them). */
+export function ShiftPay({ shift }: { shift: Shift }) {
+  if (shift.payCents == null) return shift.missingWage ? <span className="pay muted"> · no wage set</span> : null;
+  const premium = shift.assignments.some((a) => (a.pay?.premiumHours ?? 0) > 0);
+  return (
+    <span className="pay">
+      {' '}· {formatMoney(shift.payCents)}
+      {premium && <span className="badge warn" title="Includes overtime or holiday hours at time and a half"> 1.5×</span>}
+      {shift.missingWage && <span className="muted"> + no wage</span>}
+    </span>
   );
 }

@@ -8,8 +8,12 @@ import {
   RulesConfig,
   ShiftTemplateDef,
   WorkerProfile,
+  addDays,
   analyzeEarlyStarts,
   computeCoverage,
+  computePay,
+  usFederalHolidays,
+  weekStartOf,
   fmtRange,
   generateWeek,
   newGapsIntroduced,
@@ -307,6 +311,8 @@ export async function createBusiness(params: {
       })),
     });
     await tx.setting.create({ data: { organizationId: org.id, key: 'rules', value: JSON.stringify(DEFAULT_RULES) } });
+    // Paid holidays start as the US federal holidays for this year and next; admins can edit them.
+    await tx.holiday.createMany({ data: holidaysFrom(new Date()).map((h) => ({ ...h, organizationId: org.id })) });
     await tx.auditLog.create({
       data: {
         organizationId: org.id,
@@ -320,4 +326,54 @@ export async function createBusiness(params: {
     });
     return { org, owner };
   });
+}
+
+// ---------- pay ----------
+/** US federal holidays for the year of `now` and the next one. */
+export function holidaysFrom(now: Date) {
+  const year = now.getUTCFullYear();
+  return [...usFederalHolidays(year), ...usFederalHolidays(year + 1)];
+}
+
+/** Today's local date in the business's time zone. */
+export const todayIn = (org: Org) => new Date().toLocaleDateString('en-CA', { timeZone: org.tz });
+
+/**
+ * Earnings for every assignment touching [from, to). Overtime depends on the whole
+ * week, so this loads whole weeks (including the one before, for overnight shifts
+ * that started in it). Admin-only data: never send it to workers.
+ */
+export async function payFor(org: Org, from: Date, to: Date) {
+  const first = addDays(weekStartOf(from, org.tz, org.weekStartsOn), -7, org.tz);
+  const last = addDays(weekStartOf(to, org.tz, org.weekStartsOn), 7, org.tz);
+  const [rows, rates, holidays, rules] = await Promise.all([
+    loadAssignments(org, new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`)),
+    prisma.wageRate.findMany({ where: { organizationId: org.organizationId } }),
+    prisma.holiday.findMany({ where: { organizationId: org.organizationId }, select: { date: true } }),
+    getRules(org),
+  ]);
+  return computePay(rows.map(toTimes), {
+    rates,
+    holidays: holidays.map((h) => h.date),
+    overtimeWeeklyHours: rules.overtimeWeeklyHours,
+    tz: org.tz,
+    weekStartsOn: org.weekStartsOn,
+  });
+}
+
+/** Current wage and history for each worker in the business (admin-only). */
+export async function wagesByWorker(org: Org) {
+  const rates = await prisma.wageRate.findMany({
+    where: { organizationId: org.organizationId },
+    orderBy: { effectiveFrom: 'desc' },
+  });
+  const today = todayIn(org);
+  const out = new Map<string, { current: (typeof rates)[number] | null; history: typeof rates }>();
+  for (const r of rates) {
+    const entry = out.get(r.workerId) ?? { current: null, history: [] };
+    entry.history.push(r);
+    if (!entry.current && r.effectiveFrom <= today) entry.current = r;
+    out.set(r.workerId, entry);
+  }
+  return out;
 }

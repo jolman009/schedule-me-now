@@ -6,3 +6,4 @@ export * from './validation';
 export * from './replacements';
 export * from './display';
 export * from './hours';
+export * from './pay';

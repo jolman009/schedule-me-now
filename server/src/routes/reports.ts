@@ -13,7 +13,7 @@ import {
   EARLY_START_LABEL,
 } from '@shift/core';
 import { ah, prisma, requireAuth, requireSupervisor, HttpError } from '../infra';
-import { coverageFor, getRules, loadAssignments, loadWorkers, toProfile, toTimes, AssignmentRow, type Org } from '../schedule';
+import { coverageFor, getRules, loadAssignments, loadWorkers, payFor, toProfile, toTimes, AssignmentRow, type Org } from '../schedule';
 
 export const reportsRouter = Router();
 reportsRouter.use(requireAuth);
@@ -46,6 +46,23 @@ reportsRouter.get(
       coverageFor(org, from, to),
     ]);
     const report = weeklyReport(workers.map(toProfile), rows.map(toTimes), from, rules, org.tz);
+    // Earnings for the shifts in this week (a shift belongs to the week it starts in).
+    const pay = await payFor(org, from, to);
+    const weekPay = rows
+      .filter((r) => weekStartOf(r.shift.startUtc, org.tz, org.weekStartsOn) === week)
+      .flatMap((r) => pay.get(r.id) ?? []);
+    const payOf = (workerId: string) => {
+      const mine = weekPay.filter((p) => p.workerId === workerId);
+      const sum = (f: (p: (typeof mine)[number]) => number) => Math.round(mine.reduce((s, p) => s + f(p), 0) * 100) / 100;
+      return {
+        regularHours: sum((p) => p.regularHours),
+        premiumHours: sum((p) => p.premiumHours),
+        holidayHours: sum((p) => p.holidayHours),
+        payCents: mine.some((p) => p.cents != null) ? mine.reduce((s, p) => s + (p.cents ?? 0), 0) : null,
+        missingWage: mine.some((p) => p.cents == null),
+      };
+    };
+    const withPay = report.map((r) => ({ ...r, ...payOf(r.workerId) }));
     const openShifts = await prisma.shift.count({
       where: {
         organizationId: org.organizationId,
@@ -62,7 +79,8 @@ reportsRouter.get(
       gaps: coverage.gaps,
       totalEarlyStartHours: Math.round(report.reduce((s, r) => s + r.earlyStartHours, 0) * 100) / 100,
       openShifts,
-      workers: report.filter((r) => r.shifts > 0 || workers.find((w) => w.id === r.workerId)?.active),
+      totalPayCents: weekPay.some((p) => p.cents != null) ? weekPay.reduce((s, p) => s + (p.cents ?? 0), 0) : null,
+      workers: withPay.filter((r) => r.shifts > 0 || workers.find((w) => w.id === r.workerId)?.active),
     });
   }),
 );
@@ -118,10 +136,22 @@ function rowView(a: AssignmentRow, org: Org) {
 reportsRouter.get(
   '/export/csv',
   ah(async (req, res) => {
-    const { rows, org } = await exportRows(req);
+    const { rows, org, from, to } = await exportRows(req);
+    // Pay columns only for admins: workers exporting their own shifts never see wages.
+    const isAdmin = req.user!.role === 'SUPERVISOR';
+    const pay = isAdmin ? await payFor(org, from, to) : null;
     const header = ['Worker', 'Shift', 'Day', 'Official start', 'Official end', 'Actual start', 'Actual end', 'Hours', `Early start hours (${EARLY_START_LABEL})`, 'Status'];
+    if (isAdmin) header.push('Hourly wage', 'Regular hours', 'Time-and-a-half hours', 'Overtime hours', 'Holiday hours', 'Earnings');
     const lines = [header.map(csvCell).join(',')];
-    for (const a of rows) lines.push(Object.values(rowView(a, org)).map(csvCell).join(','));
+    for (const a of rows) {
+      const cells: unknown[] = Object.values(rowView(a, org));
+      if (pay) {
+        const p = pay.get(a.id);
+        const money = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2));
+        cells.push(money(p?.rateCents), p?.regularHours ?? '', p?.premiumHours ?? '', p?.overtimeHours ?? '', p?.holidayHours ?? '', money(p?.cents));
+      }
+      lines.push(cells.map(csvCell).join(','));
+    }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="schedule.csv"');
     res.send(lines.join('\r\n'));

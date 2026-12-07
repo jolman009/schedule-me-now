@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { effectiveInterval } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
-import { getWorker, guardGaps, loadWorkers, toTimes } from '../schedule';
+import { getWorker, guardGaps, loadWorkers, toTimes, todayIn, wagesByWorker } from '../schedule';
 import { notifyOpenShift } from '../notify';
 import { AuthAdminError, getAuthAdmin, supabaseConfig } from '../supabase';
 
@@ -35,9 +35,57 @@ export function authAdminHttpError(e: unknown): never {
 workersRouter.get(
   '/',
   ah(async (req, res) => {
-    const workers = await loadWorkers(req.user!);
+    const [workers, wages] = await Promise.all([loadWorkers(req.user!), wagesByWorker(req.user!)]);
     // The browser only needs to know whether a sign-in exists, not the Supabase id.
-    res.json(workers.map(({ user, ...w }) => ({ ...w, user: user ? { email: user.email } : null })));
+    // Wages are admin-only (this whole router requires an admin).
+    res.json(
+      workers.map(({ user, ...w }) => ({
+        ...w,
+        user: user ? { email: user.email } : null,
+        wage: wages.get(w.id)?.current ?? null,
+        wageHistory: wages.get(w.id)?.history ?? [],
+      })),
+    );
+  }),
+);
+
+// ---------- wages ----------
+const wageSchema = z.object({
+  /** Dollars per hour, e.g. 18.5. */
+  hourlyRate: z.number().min(0).max(10_000),
+  /** First day the wage applies (business local date). Defaults to today. */
+  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional(),
+});
+
+/** Set a worker's hourly wage from a date on. Earlier shifts keep the wage they were worked at. */
+workersRouter.put(
+  '/:id/wage',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
+    const body = wageSchema.parse(req.body);
+    const effectiveFrom = body.effectiveFrom ?? todayIn(org);
+    const cents = Math.round(body.hourlyRate * 100);
+    const rate = await prisma.wageRate.upsert({
+      where: { workerId_effectiveFrom: { workerId: worker.id, effectiveFrom } },
+      create: { organizationId: org.organizationId, workerId: worker.id, cents, effectiveFrom },
+      update: { cents },
+    });
+    await audit(org, 'worker.wage', 'Worker', worker.id, `Set ${worker.name}'s wage to $${(cents / 100).toFixed(2)}/h from ${effectiveFrom}`, undefined, rate);
+    res.json(rate);
+  }),
+);
+
+workersRouter.delete(
+  '/:id/wages/:wageId',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const worker = await getWorker(org, req.params.id);
+    const rate = await prisma.wageRate.findFirst({ where: { id: req.params.wageId, workerId: worker.id, organizationId: org.organizationId } });
+    if (!rate) throw new HttpError(404, 'Wage not found');
+    await prisma.wageRate.delete({ where: { id: rate.id } });
+    await audit(org, 'worker.wage.remove', 'Worker', worker.id, `Removed ${worker.name}'s wage from ${rate.effectiveFrom}`, rate);
+    res.status(204).end();
   }),
 );
 
