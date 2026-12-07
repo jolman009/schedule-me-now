@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { formatMoney } from '@shift/core';
 import type { AssignmentPay } from '@shift/core';
-import { api } from '../api';
+import { api, downloadUrl } from '../api';
 import { fmt } from '../time';
 
 interface EarningsShift extends Omit<AssignmentPay, 'thresholdReachedAt'> {
@@ -68,6 +68,12 @@ export function WorkerEarningsReport({ week, workerId, onWorker }: { week: strin
           ))}
         </select>
         <button className="secondary" onClick={() => window.print()}>Print</button>
+        <a className="btn secondary" href={downloadUrl('/reports/earnings/export/csv', { week, workerId: w.workerId })}>
+          Export CSV
+        </a>
+        <a className="btn secondary" href={downloadUrl('/reports/earnings/export/csv', { week })} title="Every worker who worked this week">
+          Export CSV (all workers)
+        </a>
       </div>
 
       <h2 id="earn-h" style={{ marginBottom: 4 }}>{w.workerName}</h2>

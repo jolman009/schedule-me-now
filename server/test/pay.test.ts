@@ -152,6 +152,29 @@ describe('worker weekly earnings report', () => {
     ]);
   });
 
+  it('exports the earnings report as CSV, with week totals and when 40 hours were reached', async () => {
+    const res = await request(app).get('/api/reports/earnings/export/csv').query({ week: MONDAY, workerId: hank }).set(as());
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain(`earnings-hank-miller-${MONDAY}.csv`);
+    const lines = res.text.split('\r\n');
+    expect(lines[1]).toContain('Hours at overtime wage (1.5x)');
+    expect(lines[1]).toContain('40 hours reached');
+    expect(lines).toHaveLength(2 + 6 + 1); // title, header, six shifts, week total
+    const friday = lines[2 + 4].split(',');
+    expect(friday[friday.length - 1]).not.toBe(''); // the 40-hour mark is on Friday's row
+    expect(lines[2 + 3].split(',').at(-1)).toBe('');
+    const total = lines.at(-1)!;
+    expect(total).toContain('Week total');
+    expect(total).toContain(((32 * 2150 + 12 * 3225) / 100).toFixed(2));
+    expect(total).toContain('Reached');
+    // Query-string token works (that's how the browser download link authenticates).
+    const viaLink = await request(app).get('/api/reports/earnings/export/csv').query({ week: MONDAY, token: sup });
+    expect(viaLink.status).toBe(200);
+    // Workers can't download it.
+    const alice = await demoToken('alice');
+    expect((await request(app).get('/api/reports/earnings/export/csv').query({ week: MONDAY, token: alice })).status).toBe(403);
+  });
+
   it('is for admins only, and 404s for a worker in another business', async () => {
     const alice = await demoToken('alice');
     expect((await request(app).get('/api/reports/earnings').query({ week: MONDAY }).set({ Authorization: `Bearer ${alice}` })).status).toBe(403);

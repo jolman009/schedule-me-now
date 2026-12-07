@@ -91,72 +91,122 @@ reportsRouter.get(
  * a running weekly total, and the moment they reached the overtime threshold (e.g. 40h).
  * Admins only. `workerId` narrows it to one worker.
  */
+const earningsQuery = z.object({ week: z.string().optional(), workerId: z.string().optional() });
+
 reportsRouter.get(
   '/earnings',
   requireSupervisor,
   ah(async (req, res) => {
-    const org = req.user!;
-    const q = z.object({ week: z.string().optional(), workerId: z.string().optional() }).parse(req.query);
-    const week = weekStartOf(q.week ?? new Date().toISOString().slice(0, 10), org.tz, org.weekStartsOn);
-    const from = localWallToUtc(week, 0, org.tz);
-    const to = localWallToUtc(addDays(week, 7, org.tz), 0, org.tz);
-    const [workers, rules, rows, wages, pay] = await Promise.all([
-      loadWorkers(org),
-      getRules(org),
-      loadAssignments(org, from, to, q.workerId ? { workerId: q.workerId } : {}),
-      wagesByWorker(org),
-      payFor(org, from, to),
-    ]);
-    if (q.workerId && !workers.some((w) => w.id === q.workerId)) throw new HttpError(404, 'Worker not found');
-
-    // A shift belongs to the week it officially starts in (the same rule as weekly hours and overtime).
-    const inWeek = rows
-      .filter((r) => r.status === 'ASSIGNED' && weekStartOf(r.shift.startUtc, org.tz, org.weekStartsOn) === week)
-      .map((r) => ({ r, pay: pay.get(r.id)! }))
-      .filter((x) => x.pay)
-      .sort((a, b) => a.pay.weekHoursBefore - b.pay.weekHoursBefore);
-
-    const r2 = (n: number) => Math.round(n * 100) / 100;
-    const list = workers
-      .filter((w) => (q.workerId ? w.id === q.workerId : w.active || inWeek.some((x) => x.r.workerId === w.id)))
-      .map((w) => {
-        const mine = inWeek.filter((x) => x.r.workerId === w.id);
-        const sum = (f: (p: (typeof mine)[number]['pay']) => number) => r2(mine.reduce((s, x) => s + f(x.pay), 0));
-        const anyWage = mine.some((x) => x.pay.cents != null);
-        const reached = mine.find((x) => x.pay.thresholdReachedAt != null);
-        return {
-          workerId: w.id,
-          workerName: w.name,
-          currentWageCents: wages.get(w.id)?.current?.cents ?? null,
-          hours: sum((p) => p.hours),
-          regularHours: sum((p) => p.regularHours),
-          premiumHours: sum((p) => p.premiumHours),
-          overtimeHours: sum((p) => p.overtimeHours),
-          holidayHours: sum((p) => p.holidayHours),
-          regularCents: anyWage ? mine.reduce((s, x) => s + (x.pay.regularCents ?? 0), 0) : null,
-          premiumCents: anyWage ? mine.reduce((s, x) => s + (x.pay.premiumCents ?? 0), 0) : null,
-          cents: anyWage ? mine.reduce((s, x) => s + (x.pay.cents ?? 0), 0) : null,
-          missingWage: mine.some((x) => x.pay.cents == null),
-          thresholdReachedAt: reached ? new Date(reached.pay.thresholdReachedAt!).toISOString() : null,
-          thresholdShiftName: reached?.r.shift.name ?? null,
-          shifts: mine.map(({ r, pay: p }) => {
-            const iv = effectiveInterval(toTimes(r));
-            return {
-              shiftName: r.shift.name,
-              localDate: r.shift.localDate,
-              start: new Date(iv.start).toISOString(),
-              end: new Date(iv.end).toISOString(),
-              breakMinutes: r.shift.breakMinutes,
-              ...p,
-              thresholdReachedAt: p.thresholdReachedAt == null ? null : new Date(p.thresholdReachedAt).toISOString(),
-            };
-          }),
-        };
-      });
-
-    res.json({ week, from, to, overtimeWeeklyHours: rules.overtimeWeeklyHours, premiumMultiplier: 1.5, workers: list });
+    res.json(await earningsReport(req.user!, earningsQuery.parse(req.query)));
   }),
 );
+
+/** The same report as a spreadsheet: one row per shift, a week total per worker, and the 40-hour mark. */
+reportsRouter.get(
+  '/earnings/export/csv',
+  requireSupervisor,
+  ah(async (req, res) => {
+    const org = req.user!;
+    const q = earningsQuery.parse(req.query);
+    const report = await earningsReport(org, q);
+    const limit = report.overtimeWeeklyHours;
+    const money = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2));
+    const num = (n: number) => String(Math.round(n * 100) / 100);
+    const header = [
+      'Worker', 'Day', 'Shift', 'Start', 'End', 'Unpaid break (min)', 'Paid hours', 'Week total hours', 'Hourly wage',
+      'Hours at hourly wage', 'Pay at hourly wage', 'Hours at overtime wage (1.5x)', 'Overtime hours', 'Holiday hours',
+      'Pay at overtime wage', 'Earnings', `${limit} hours reached`,
+    ];
+    const lines = [[`Worker earnings, week of ${report.week}`].map(csvCell).join(','), header.map(csvCell).join(',')];
+    // Only workers who worked that week (or the one asked for).
+    for (const w of report.workers.filter((x) => q.workerId || x.shifts.length)) {
+      for (const s of w.shifts) {
+        lines.push(
+          [
+            w.workerName, s.localDate, s.shiftName, localFmt(new Date(s.start), org.tz), localFmt(new Date(s.end), org.tz),
+            s.breakMinutes, num(s.hours), num(s.weekHoursAfter), money(s.rateCents),
+            num(s.regularHours), money(s.regularCents), num(s.premiumHours), num(s.overtimeHours), num(s.holidayHours),
+            money(s.premiumCents), s.cents == null ? 'No wage set' : money(s.cents),
+            s.thresholdReachedAt ? localFmt(new Date(s.thresholdReachedAt), org.tz) : '',
+          ].map(csvCell).join(','),
+        );
+      }
+      lines.push(
+        [
+          w.workerName, '', 'Week total', '', '', '', num(w.hours), '', money(w.currentWageCents),
+          num(w.regularHours), money(w.regularCents), num(w.premiumHours), num(w.overtimeHours), num(w.holidayHours),
+          money(w.premiumCents), money(w.cents),
+          w.thresholdReachedAt ? `Reached ${localFmt(new Date(w.thresholdReachedAt), org.tz)}` : `Not reached (${num(Math.max(0, limit - w.hours))}h to go)`,
+        ].map(csvCell).join(','),
+      );
+    }
+    const who = q.workerId ? report.workers[0]?.workerName.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'all-workers';
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="earnings-${who}-${report.week}.csv"`);
+    res.send(lines.join('\r\n'));
+  }),
+);
+
+async function earningsReport(org: Org, q: z.infer<typeof earningsQuery>) {
+  const week = weekStartOf(q.week ?? new Date().toISOString().slice(0, 10), org.tz, org.weekStartsOn);
+  const from = localWallToUtc(week, 0, org.tz);
+  const to = localWallToUtc(addDays(week, 7, org.tz), 0, org.tz);
+  const [workers, rules, rows, wages, pay] = await Promise.all([
+    loadWorkers(org),
+    getRules(org),
+    loadAssignments(org, from, to, q.workerId ? { workerId: q.workerId } : {}),
+    wagesByWorker(org),
+    payFor(org, from, to),
+  ]);
+  if (q.workerId && !workers.some((w) => w.id === q.workerId)) throw new HttpError(404, 'Worker not found');
+
+  // A shift belongs to the week it officially starts in (the same rule as weekly hours and overtime).
+  const inWeek = rows
+    .filter((r) => r.status === 'ASSIGNED' && weekStartOf(r.shift.startUtc, org.tz, org.weekStartsOn) === week)
+    .map((r) => ({ r, pay: pay.get(r.id)! }))
+    .filter((x) => x.pay)
+    .sort((a, b) => a.pay.weekHoursBefore - b.pay.weekHoursBefore);
+
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const list = workers
+    .filter((w) => (q.workerId ? w.id === q.workerId : w.active || inWeek.some((x) => x.r.workerId === w.id)))
+    .map((w) => {
+      const mine = inWeek.filter((x) => x.r.workerId === w.id);
+      const sum = (f: (p: (typeof mine)[number]['pay']) => number) => r2(mine.reduce((s, x) => s + f(x.pay), 0));
+      const anyWage = mine.some((x) => x.pay.cents != null);
+      const reached = mine.find((x) => x.pay.thresholdReachedAt != null);
+      return {
+        workerId: w.id,
+        workerName: w.name,
+        currentWageCents: wages.get(w.id)?.current?.cents ?? null,
+        hours: sum((p) => p.hours),
+        regularHours: sum((p) => p.regularHours),
+        premiumHours: sum((p) => p.premiumHours),
+        overtimeHours: sum((p) => p.overtimeHours),
+        holidayHours: sum((p) => p.holidayHours),
+        regularCents: anyWage ? mine.reduce((s, x) => s + (x.pay.regularCents ?? 0), 0) : null,
+        premiumCents: anyWage ? mine.reduce((s, x) => s + (x.pay.premiumCents ?? 0), 0) : null,
+        cents: anyWage ? mine.reduce((s, x) => s + (x.pay.cents ?? 0), 0) : null,
+        missingWage: mine.some((x) => x.pay.cents == null),
+        thresholdReachedAt: reached ? new Date(reached.pay.thresholdReachedAt!).toISOString() : null,
+        thresholdShiftName: reached?.r.shift.name ?? null,
+        shifts: mine.map(({ r, pay: p }) => {
+          const iv = effectiveInterval(toTimes(r));
+          return {
+            shiftName: r.shift.name,
+            localDate: r.shift.localDate,
+            start: new Date(iv.start).toISOString(),
+            end: new Date(iv.end).toISOString(),
+            breakMinutes: r.shift.breakMinutes,
+            ...p,
+            thresholdReachedAt: p.thresholdReachedAt == null ? null : new Date(p.thresholdReachedAt).toISOString(),
+          };
+        }),
+      };
+    });
+
+  return { week, from, to, overtimeWeeklyHours: rules.overtimeWeeklyHours, premiumMultiplier: 1.5, workers: list };
+}
 
 // ---------- exports ----------
 const exportQuery = z.object({
