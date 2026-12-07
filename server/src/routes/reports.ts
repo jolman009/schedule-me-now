@@ -8,6 +8,7 @@ import {
   fmtRange,
   localWallToUtc,
   minutesBetween,
+  toLocal,
   weekStartOf,
   weeklyReport,
   EARLY_START_LABEL,
@@ -46,11 +47,14 @@ reportsRouter.get(
       coverageFor(org, from, to),
     ]);
     const report = weeklyReport(workers.map(toProfile), rows.map(toTimes), from, rules, org.tz);
-    // Earnings for the shifts in this week (a shift belongs to the week it starts in).
+    // Earnings for the hours worked in this week. A shift that crosses into the next week
+    // is split at midnight: only its hours in this week count here.
     const pay = await payFor(org, from, to);
-    const weekPay = rows
-      .filter((r) => weekStartOf(r.shift.startUtc, org.tz, org.weekStartsOn) === week)
-      .flatMap((r) => pay.get(r.id) ?? []);
+    const weekPay = rows.flatMap((r) => {
+      const p = pay.get(r.id);
+      const part = p?.parts.find((x) => x.week === week);
+      return p && part ? [{ ...part, workerId: p.workerId }] : [];
+    });
     const payOf = (workerId: string) => {
       const mine = weekPay.filter((p) => p.workerId === workerId);
       const sum = (f: (p: (typeof mine)[number]) => number) => Math.round(mine.reduce((s, p) => s + f(p), 0) * 100) / 100;
@@ -123,7 +127,7 @@ reportsRouter.get(
       for (const s of w.shifts) {
         lines.push(
           [
-            w.workerName, s.localDate, s.shiftName, localFmt(new Date(s.start), org.tz), localFmt(new Date(s.end), org.tz),
+            w.workerName, localDateOf(s.start, org.tz), s.continuesIntoNextWeek ? `${s.shiftName} (until midnight; the rest counts toward next week)` : s.continuesFromLastWeek ? `${s.shiftName} (from midnight; started last week)` : s.shiftName, localFmt(new Date(s.start), org.tz), localFmt(new Date(s.end), org.tz),
             s.breakMinutes, num(s.hours), num(s.weekHoursAfter), money(s.rateCents),
             num(s.regularHours), money(s.regularCents), num(s.premiumHours), num(s.overtimeHours), num(s.holidayHours),
             money(s.premiumCents), s.cents == null ? 'No wage set' : money(s.cents),
@@ -160,12 +164,15 @@ async function earningsReport(org: Org, q: z.infer<typeof earningsQuery>) {
   ]);
   if (q.workerId && !workers.some((w) => w.id === q.workerId)) throw new HttpError(404, 'Worker not found');
 
-  // A shift belongs to the week it officially starts in (the same rule as weekly hours and overtime).
+  // Hours count toward the week they are worked in: a shift that crosses into the next week
+  // (e.g. Sat 8pm–Sun 8am) is split at midnight, and only the part in this week is listed.
   const inWeek = rows
-    .filter((r) => r.status === 'ASSIGNED' && weekStartOf(r.shift.startUtc, org.tz, org.weekStartsOn) === week)
-    .map((r) => ({ r, pay: pay.get(r.id)! }))
-    .filter((x) => x.pay)
-    .sort((a, b) => a.pay.weekHoursBefore - b.pay.weekHoursBefore);
+    .filter((r) => r.status === 'ASSIGNED')
+    .flatMap((r) => {
+      const p = pay.get(r.id)?.parts.find((x) => x.week === week);
+      return p ? [{ r, pay: p }] : [];
+    })
+    .sort((a, b) => a.pay.start - b.pay.start);
 
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const list = workers
@@ -192,13 +199,22 @@ async function earningsReport(org: Org, q: z.infer<typeof earningsQuery>) {
         thresholdShiftName: reached?.r.shift.name ?? null,
         shifts: mine.map(({ r, pay: p }) => {
           const iv = effectiveInterval(toTimes(r));
+          const whole = pay.get(r.id)!;
           return {
+            ...p,
+            assignmentId: r.id,
+            shiftId: r.shiftId,
             shiftName: r.shift.name,
             localDate: r.shift.localDate,
-            start: new Date(iv.start).toISOString(),
-            end: new Date(iv.end).toISOString(),
+            // The hours in this week; the whole shift's times are in shiftStart/shiftEnd.
+            start: new Date(p.start).toISOString(),
+            end: new Date(p.end).toISOString(),
+            shiftStart: new Date(iv.start).toISOString(),
+            shiftEnd: new Date(iv.end).toISOString(),
+            continuesFromLastWeek: p.start > iv.start,
+            continuesIntoNextWeek: p.end < iv.end,
+            shiftHours: whole.hours,
             breakMinutes: r.shift.breakMinutes,
-            ...p,
             thresholdReachedAt: p.thresholdReachedAt == null ? null : new Date(p.thresholdReachedAt).toISOString(),
           };
         }),
@@ -238,6 +254,7 @@ const csvCell = (v: unknown) => {
 };
 
 const localFmt = (d: Date | number, tz: string) => fmtRange(d, d, tz).split(' – ')[0];
+const localDateOf = (iso: string, tz: string) => toLocal(new Date(iso), tz).toISODate()!;
 
 function rowView(a: AssignmentRow, org: Org) {
   const t = toTimes(a);

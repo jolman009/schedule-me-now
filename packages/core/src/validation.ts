@@ -104,14 +104,22 @@ export function payWeekWindow(at: number | Date, tz = SITE_TZ, startsOn: number 
   };
 }
 
-/** Paid hours (real elapsed, actual times, minus unpaid breaks) for shifts whose OFFICIAL start is in the pay week. */
+/**
+ * Paid hours (real elapsed, actual times, minus unpaid breaks) worked in the pay week.
+ * Hours count toward the week they are worked in: a shift that crosses midnight into a new
+ * week (e.g. Sat 8pm–Sun 8am when weeks start on Sunday) is split there, with the unpaid
+ * break spread evenly over the shift.
+ */
 export function weeklyHours(assignments: AssignmentTimes[], at: number | Date, tz = SITE_TZ, startsOn: number = 1): number {
   const w = payWeekWindow(at, tz, startsOn);
   return (
-    assignments
-      .filter(isActive)
-      .filter((a) => toMs(a.officialStart) >= w.start && toMs(a.officialStart) < w.end)
-      .reduce((sum, a) => sum + paidMinutes(a), 0) / 60
+    assignments.filter(isActive).reduce((sum, a) => {
+      const iv = effectiveInterval(a);
+      const onSite = iv.end - iv.start;
+      if (onSite <= 0) return sum;
+      const inWeek = Math.max(0, Math.min(iv.end, w.end) - Math.max(iv.start, w.start));
+      return sum + (paidMinutes(a) * inWeek) / onSite;
+    }, 0) / 60
   );
 }
 
@@ -273,7 +281,11 @@ export function validateAssignment(input: ValidateInput): Issue[] {
   }
 
   // Weekly hours
-  const hours = weeklyHours([...others, candidate], shift.start, tz, rules.weekStartsOn);
+  // A shift that crosses into a new week adds hours to both weeks: check the busier one.
+  const hours = Math.max(
+    weeklyHours([...others, candidate], cand.start, tz, rules.weekStartsOn),
+    weeklyHours([...others, candidate], cand.end - 1, tz, rules.weekStartsOn),
+  );
   if (hours > rules.overtimeWeeklyHours) {
     issues.push({
       code: 'OVERTIME',

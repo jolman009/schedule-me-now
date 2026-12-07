@@ -50,4 +50,15 @@ describe('weeks that start on a day other than Monday', () => {
     expect(weeklyHours([sunday], wednesday, TZ, 7)).toBe(12);
     expect(weeklyHours([sunday], wednesday, TZ, 1)).toBe(0);
   });
+
+  it('splits a Saturday-night shift at midnight when the new week starts on Sunday', () => {
+    const satNight = {
+      id: 'a2', shiftId: 's2', workerId: 'w', status: 'ASSIGNED' as const,
+      officialStart: localWallToUtc('2026-11-28', 20 * 60, TZ), officialEnd: localWallToUtc('2026-11-29', 8 * 60, TZ),
+    };
+    expect(weeklyHours([satNight], localWallToUtc('2026-11-25', 12 * 60, TZ), TZ, 7)).toBe(4); // Sat 8pm–12am
+    expect(weeklyHours([satNight], localWallToUtc('2026-12-02', 12 * 60, TZ), TZ, 7)).toBe(8); // Sun 12am–8am
+    // A break is shared out: 60 min over 12h on site = 20 min in the old week, 40 in the new.
+    expect(weeklyHours([{ ...satNight, breakMinutes: 60 }], localWallToUtc('2026-11-25', 12 * 60, TZ), TZ, 7)).toBeCloseTo(4 - 1 / 3);
+  });
 });

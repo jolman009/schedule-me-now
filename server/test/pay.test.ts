@@ -175,6 +175,27 @@ describe('worker weekly earnings report', () => {
     expect((await request(app).get('/api/reports/earnings/export/csv').query({ week: MONDAY, token: alice })).status).toBe(403);
   });
 
+  it('splits a shift that runs past midnight into the next week: only the hours before midnight count this week', async () => {
+    // The demo business's weeks start on Monday, so Sunday 8pm–Monday 8am crosses into the next week.
+    const s = (await request(app).post('/api/shifts').set(as()).send({ name: 'Late', startUtc: at(day(6), '20:00'), endUtc: at(day(7), '08:00') })).body;
+    expect((await request(app).post(`/api/shifts/${s.id}/assignments`).set(as()).send({ workerId: hank })).status).toBe(201);
+
+    const thisWeek = (await request(app).get('/api/reports/earnings').query({ week: MONDAY, workerId: hank }).set(as())).body.workers[0];
+    const late = thisWeek.shifts.at(-1);
+    expect(late).toMatchObject({ shiftName: 'Late', hours: 4, premiumHours: 4, weekHoursAfter: 48, continuesIntoNextWeek: true, shiftHours: 12 });
+    expect(late.start).toBe(at(day(6), '20:00'));
+    expect(late.end).toBe(at(day(7), '00:00'));
+    expect(thisWeek.hours).toBe(48);
+
+    const nextWeek = (await request(app).get('/api/reports/earnings').query({ week: day(7), workerId: hank }).set(as())).body.workers[0];
+    expect(nextWeek.shifts).toHaveLength(1);
+    expect(nextWeek.shifts[0]).toMatchObject({ hours: 8, regularHours: 8, premiumHours: 0, weekHoursBefore: 0, continuesFromLastWeek: true, cents: 8 * 2150 });
+
+    // The team summary splits it the same way.
+    const team = (await request(app).get('/api/reports/weekly').query({ week: MONDAY }).set(as())).body;
+    expect(team.workers.find((w: { workerId: string }) => w.workerId === hank)).toMatchObject({ hours: 48, regularHours: 32, premiumHours: 16 });
+  });
+
   it('is for admins only, and 404s for a worker in another business', async () => {
     const alice = await demoToken('alice');
     expect((await request(app).get('/api/reports/earnings').query({ week: MONDAY }).set({ Authorization: `Bearer ${alice}` })).status).toBe(403);

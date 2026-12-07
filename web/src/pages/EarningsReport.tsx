@@ -5,13 +5,19 @@ import type { AssignmentPay } from '@shift/core';
 import { api, downloadUrl } from '../api';
 import { fmt } from '../time';
 
-interface EarningsShift extends Omit<AssignmentPay, 'thresholdReachedAt'> {
+interface EarningsShift extends Omit<AssignmentPay, 'thresholdReachedAt' | 'parts'> {
   shiftName: string;
   localDate: string;
   start: string;
   end: string;
   breakMinutes: number;
   thresholdReachedAt: string | null;
+  /** The whole shift, when only part of it falls in this week. */
+  shiftStart: string;
+  shiftEnd: string;
+  shiftHours: number;
+  continuesFromLastWeek: boolean;
+  continuesIntoNextWeek: boolean;
 }
 interface WorkerEarnings {
   workerId: string;
@@ -39,6 +45,9 @@ interface EarningsResponse {
 
 const h = (n: number) => `${Math.round(n * 100) / 100}h`;
 const money = (c: number | null) => (c == null ? '—' : formatMoney(c));
+/** Same local day, treating an end at exactly midnight as the end of the start day ("8:00 PM–12:00 AM"). */
+const sameDay = (start: string, end: string) =>
+  fmt(start, 'yyyy-MM-dd') === fmt(new Date(end).getTime() - 1, 'yyyy-MM-dd');
 
 /**
  * One worker's week: every shift in time order with hours paid at the hourly wage and at
@@ -146,8 +155,18 @@ export function WorkerEarningsReport({ week, workerId, onWorker }: { week: strin
                         <td>{s.shiftName}</td>
                         <td>
                           {/* The day is in the first column; show just the times (and the end day if it runs past midnight). */}
-                          {fmt(s.start, 'h:mm a')}–{fmt(s.end, fmt(s.end, 'yyyy-MM-dd') === s.localDate ? 'h:mm a' : 'ccc h:mm a')}
+                          {fmt(s.start, 'h:mm a')}–{fmt(s.end, sameDay(s.start, s.end) ? 'h:mm a' : 'ccc h:mm a')}
                           {s.breakMinutes > 0 && <div className="muted" style={{ fontSize: '0.85rem' }}>{s.breakMinutes} min unpaid break</div>}
+                          {s.continuesIntoNextWeek && (
+                            <div className="muted" style={{ fontSize: '0.85rem' }}>
+                              Shift runs to {fmt(s.shiftEnd, 'ccc h:mm a')}; the {h(s.shiftHours - s.hours)} after midnight count toward next week.
+                            </div>
+                          )}
+                          {s.continuesFromLastWeek && (
+                            <div className="muted" style={{ fontSize: '0.85rem' }}>
+                              Shift started {fmt(s.shiftStart, 'ccc h:mm a')}; only the hours from midnight count this week.
+                            </div>
+                          )}
                         </td>
                         <td>{h(s.hours)}</td>
                         <td>{h(s.weekHoursAfter)}</td>

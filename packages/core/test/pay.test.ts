@@ -107,6 +107,25 @@ describe('computePay', () => {
     expect(r.get('n')).toMatchObject({ hours: 11, cents: 22000 });
   });
 
+  it('splits an overnight shift at the start of a new week: only the hours before midnight count toward the old week', () => {
+    // Weeks start on Sunday. Mon–Thu 9am–6pm is 36h; Saturday 8pm–Sunday 8am adds 4h to this week and 8h to the next.
+    const list = [0, 1, 2, 3].map((d) => shift(`s${d}`, d, '09:00', '18:00'));
+    list.push(shift('satnight', 5, '20:00', '08:00'));
+    const r = computePay(list, { rates: RATE, holidays: [], overtimeWeeklyHours: 40, weekStartsOn: 7 }).get('satnight')!;
+    const sun = addDays(NORMAL_MONDAY, 6);
+    expect(r.parts).toHaveLength(2);
+    expect(r.parts[0]).toMatchObject({ week: addDays(NORMAL_MONDAY, -1), hours: 4, overtimeHours: 0, weekHoursAfter: 40, end: local(sun, '00:00') });
+    expect(r.parts[0].thresholdReachedAt).toBe(local(sun, '00:00'));
+    // A fresh week: Sunday's 8 hours are all at the normal rate.
+    expect(r.parts[1]).toMatchObject({ week: sun, hours: 8, overtimeHours: 0, weekHoursBefore: 0, weekHoursAfter: 8, cents: 8 * 2000 });
+    expect(r).toMatchObject({ hours: 12, overtimeHours: 0, cents: 12 * 2000 });
+
+    // With weeks starting on Monday the same shift stays in one week (and 8h of it are overtime).
+    const mon = computePay(list, { rates: RATE, holidays: [], overtimeWeeklyHours: 40, weekStartsOn: 1 }).get('satnight')!;
+    expect(mon.parts).toHaveLength(1);
+    expect(mon).toMatchObject({ hours: 12, overtimeHours: 8 });
+  });
+
   it('formats money', () => {
     expect(formatMoney(123450)).toBe('$1,234.50');
   });
