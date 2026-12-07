@@ -30,6 +30,27 @@ describe('computePay', () => {
     expect(r.get('sat')).toMatchObject({ overtimeHours: 4, premiumHours: 4, cents: 4 * 3000 });
   });
 
+  it('records the moment the worker reached 40 hours, and the running weekly total', () => {
+    const list = [0, 1, 2, 3].map((d) => shift(`s${d}`, d, '09:00', '17:00'));
+    list.push(shift('fri', 4, '09:00', '19:00'), shift('sat', 5, '09:00', '13:00'));
+    const r = pay(list);
+    const fri = addDays(NORMAL_MONDAY, 4);
+    expect(r.get('fri')).toMatchObject({ weekHoursBefore: 32, weekHoursAfter: 42, thresholdReachedAt: local(fri, '17:00') });
+    expect(r.get('fri')).toMatchObject({ regularCents: 8 * 2000, premiumCents: 2 * 3000 });
+    expect(r.get('s0')?.thresholdReachedAt).toBeNull();
+    expect(r.get('sat')).toMatchObject({ weekHoursBefore: 42, thresholdReachedAt: null });
+  });
+
+  it('an unpaid break moves the 40-hour mark later in the shift', () => {
+    const list = [0, 1, 2, 3].map((d) => shift(`s${d}`, d, '09:00', '17:00'));
+    // Friday 9:00–19:00 with a 60-minute break = 9 paid hours over 10 on site; 40h is reached 8/9 of the way in.
+    list.push(shift('fri', 4, '09:00', '19:00', { breakMinutes: 60 }));
+    const r = pay(list).get('fri')!;
+    const fri = addDays(NORMAL_MONDAY, 4);
+    expect(r.overtimeHours).toBe(1);
+    expect(r.thresholdReachedAt).toBe(local(fri, '09:00') + Math.round((8 / 9) * 10 * 3_600_000));
+  });
+
   it('pays holiday hours at time and a half, and they still count toward 40', () => {
     const wed = addDays(NORMAL_MONDAY, 2);
     const list = [0, 1, 2, 3, 4].map((d) => shift(`s${d}`, d, '09:00', '17:00'));

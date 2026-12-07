@@ -8,6 +8,7 @@ import { useAuth } from '../auth';
 import type { RulesConfig, EarlyStartInfo, Holiday } from '../types';
 import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtRange, getTz, hours, scheduleWeekRange, weekStartOf } from '../time';
 import { WeekStartSelect } from '../components/WeekStartSelect';
+import { WorkerEarningsReport } from './EarningsReport';
 import { errorText, useUi } from '../components/ui';
 
 // ---------- Reports ----------
@@ -20,19 +21,28 @@ interface WeeklyReport {
 export function ReportsPage() {
   const [params, setParams] = useSearchParams();
   const week = weekStartOf(params.get('week') ?? currentWeekStart());
-  const q = useQuery({ queryKey: ['report', week], queryFn: () => api<WeeklyReport>(`/reports/weekly?week=${week}`) });
+  const tab = params.get('tab') === 'earnings' ? 'earnings' : 'team';
+  const workerId = params.get('worker');
+  const go = (p: Record<string, string>) =>
+    setParams({ week, ...(tab === 'earnings' ? { tab } : {}), ...(workerId ? { worker: workerId } : {}), ...p });
+  const q = useQuery({ queryKey: ['report', week], queryFn: () => api<WeeklyReport>(`/reports/weekly?week=${week}`), enabled: tab === 'team' });
   const r = q.data;
   const range = scheduleWeekRange(week);
   return (
     <>
       <div className="toolbar">
         <h1 style={{ margin: 0, marginRight: 'auto' }}>Weekly report · {DateTime.fromISO(week).toFormat('LLL d, yyyy')}</h1>
-        <button className="secondary" onClick={() => setParams({ week: addDays(week, -7) })}>← Prev</button>
-        <button className="secondary" onClick={() => setParams({ week: addDays(week, 7) })}>Next →</button>
-        <a className="btn secondary" href={downloadUrl('/reports/export/pdf', range)}>PDF</a>
-        <a className="btn secondary" href={downloadUrl('/reports/export/csv', range)}>CSV</a>
+        <div className="segmented no-print" role="group" aria-label="Report">
+          <button aria-pressed={tab === 'team'} onClick={() => setParams({ week })}>Team summary</button>
+          <button aria-pressed={tab === 'earnings'} onClick={() => go({ tab: 'earnings' })}>Worker earnings</button>
+        </div>
+        <button className="secondary no-print" onClick={() => go({ week: addDays(week, -7) })}>← Prev</button>
+        <button className="secondary no-print" onClick={() => go({ week: addDays(week, 7) })}>Next →</button>
+        <a className="btn secondary no-print" href={downloadUrl('/reports/export/pdf', range)}>PDF</a>
+        <a className="btn secondary no-print" href={downloadUrl('/reports/export/csv', range)}>CSV</a>
       </div>
-      {r && (
+      {tab === 'earnings' && <WorkerEarningsReport week={week} workerId={workerId} onWorker={(id) => go({ tab: 'earnings', worker: id })} />}
+      {tab === 'team' && r && (
         <>
           <div className="grid-2" style={{ marginBottom: 16 }}>
             <div className="card"><div className="muted">Coverage (target 100%)</div><div className={`coverage-pct ${r.fullyCovered ? 'full' : 'partial'}`}>{r.coveragePct}% coverage</div></div>

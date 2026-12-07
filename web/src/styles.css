@@ -267,3 +267,13 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 .landing-footer { text-align: center; padding: 24px 16px; border-top: 1px solid var(--surface-2); }
 .pay { white-space: nowrap; font-weight: 600; }
 .shift-block .pay .badge { padding: 0 4px; font-size: 0.7rem; }
+.earnings-report .big { display: block; font-size: 1.4rem; margin: 2px 0; }
+.earn-cards { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.earn-ot { border-left: 6px solid var(--warn, #b45309); }
+.earn-row-ot td.earn-ot-cell { background: rgba(245, 158, 11, 0.15); font-weight: 600; }
+.earn-marker td { background: rgba(245, 158, 11, 0.12); border-top: 2px dashed #b45309; border-bottom: 2px dashed #b45309; color: #78350f; }
+.earnings-report tfoot th { text-align: left; border-top: 2px solid currentColor; }
+@media print {
+  header, nav, .no-print, .toasts { display: none !important; }
+  .earnings-report .card { break-inside: avoid; }
+}

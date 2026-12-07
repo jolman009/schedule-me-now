@@ -45,6 +45,17 @@ export interface AssignmentPay {
   holidayHours: number;
   /** Earnings in cents (null when the worker has no wage set). */
   cents: number | null;
+  /** Part of `cents` paid at the hourly wage / at time and a half. */
+  regularCents: number | null;
+  premiumCents: number | null;
+  /** Paid hours the worker had this week before / after this shift. */
+  weekHoursBefore: number;
+  weekHoursAfter: number;
+  /**
+   * The moment (epoch ms) during this shift when the worker reached the weekly overtime
+   * threshold (e.g. 40h); every paid hour after it is overtime. Null if it wasn't reached during this shift.
+   */
+  thresholdReachedAt: number | null;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -95,8 +106,15 @@ export function computePay(assignments: AssignmentTimes[], opts: PayOptions): Ma
       let overtime = 0;
       let holiday = 0;
       let premium = 0;
+      const before = worked;
+      let reachedAt: number | null = null;
+      let cursor = iv.start;
       for (const piece of splitByLocalDay(iv.start, iv.end, tz)) {
-        const h = ((piece.realMinutes * MINUTE) / HOUR) * paidShare;
+        const pieceMs = piece.realMinutes * MINUTE;
+        const h = (pieceMs / HOUR) * paidShare;
+        const T = opts.overtimeWeeklyHours;
+        if (h > 0 && worked < T && worked + h >= T) reachedAt = Math.round(cursor + ((T - worked) / h) * pieceMs);
+        cursor += pieceMs;
         const ot = Math.max(0, worked + h - Math.max(worked, opts.overtimeWeeklyHours));
         const isHoliday = holidays.has(piece.localDate);
         hours += h;
@@ -118,7 +136,12 @@ export function computePay(assignments: AssignmentTimes[], opts: PayOptions): Ma
         premiumHours: round2(premium),
         overtimeHours: round2(overtime),
         holidayHours: round2(holiday),
-        cents: rate == null ? null : Math.round(rate * (regular + PREMIUM_MULTIPLIER * premium)),
+        cents: rate == null ? null : Math.round(rate * regular) + Math.round(rate * PREMIUM_MULTIPLIER * premium),
+        regularCents: rate == null ? null : Math.round(rate * regular),
+        premiumCents: rate == null ? null : Math.round(rate * PREMIUM_MULTIPLIER * premium),
+        weekHoursBefore: round2(before),
+        weekHoursAfter: round2(worked),
+        thresholdReachedAt: reachedAt,
       });
     }
   }

@@ -126,6 +126,39 @@ describe('earnings on each shift', () => {
   });
 });
 
+describe('worker weekly earnings report', () => {
+  it("lists a worker's shifts in order with hours at the hourly wage, hours at 1.5x, and when 40 hours were reached", async () => {
+    const res = await request(app).get('/api/reports/earnings').query({ week: MONDAY, workerId: hank }).set(as());
+    expect(res.status).toBe(200);
+    expect(res.body.overtimeWeeklyHours).toBe(40);
+    const w = res.body.workers[0];
+    expect(w).toMatchObject({
+      workerName: 'Hank Miller',
+      currentWageCents: 2150,
+      hours: 44,
+      regularHours: 32,
+      premiumHours: 12,
+      overtimeHours: 4,
+      holidayHours: 8,
+      regularCents: 32 * 2150,
+      premiumCents: 12 * 3225,
+      cents: 32 * 2150 + 12 * 3225,
+      thresholdShiftName: 'Pay test',
+    });
+    // 32h Mon–Thu, so the 40th hour ends with Friday's shift at 5pm.
+    expect(w.thresholdReachedAt).toBe(at(day(4), '17:00'));
+    expect(w.shifts.map((s: { localDate: string; weekHoursAfter: number }) => [s.localDate, s.weekHoursAfter])).toEqual([
+      [day(0), 8], [day(1), 16], [day(2), 24], [day(3), 32], [day(4), 40], [day(5), 44],
+    ]);
+  });
+
+  it('is for admins only, and 404s for a worker in another business', async () => {
+    const alice = await demoToken('alice');
+    expect((await request(app).get('/api/reports/earnings').query({ week: MONDAY }).set({ Authorization: `Bearer ${alice}` })).status).toBe(403);
+    expect((await request(app).get('/api/reports/earnings').query({ week: MONDAY, workerId: 'nope' }).set(as())).status).toBe(404);
+  });
+});
+
 describe('per business', () => {
   it('a new business starts with US holidays and no wages, and cannot touch another business’s holidays', async () => {
     fakeAdmin.addUser('pay-rival-auth', 'owner@pay-rival.example', true);
