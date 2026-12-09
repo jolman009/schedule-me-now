@@ -34,6 +34,7 @@ model Organization {
   positions     Position[]
   wageRates     WageRate[]
   holidays      Holiday[]
+  timePunches   TimePunch[]
 }
 
 /// A person who can sign in. Sign-in itself is handled by Supabase Auth;
@@ -77,6 +78,7 @@ model Worker {
   timeOff        TimeOff[]
   assignments    Assignment[]
   wageRates      WageRate[]
+  timePunches    TimePunch[]
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -180,6 +182,7 @@ model Assignment {
   actualEndUtc     DateTime?
   earlyStartReason String       @default("")
   calloutReason    String       @default("")
+  timePunches      TimePunch[]
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
@@ -257,4 +260,26 @@ model Holiday {
   name           String
 
   @@unique([organizationId, date])
+}
+
+/// One tap on the clock-in app: clock in, start or end a break, clock out. The time is the
+/// server's clock, never the phone's. Punches are a record only: they never change a shift
+/// or an assignment's actual times, so they can't move shifts or open coverage gaps.
+model TimePunch {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workerId       String
+  worker         Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  /// The scheduled shift this punch belongs to, when there is one (clocking in off-schedule is allowed).
+  assignmentId   String?
+  assignment     Assignment?  @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  type           String // CLOCK_IN | BREAK_START | BREAK_END | CLOCK_OUT
+  atUtc          DateTime
+  /// Where the punch came from, e.g. WORKER_APP.
+  source         String       @default("WORKER_APP")
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, atUtc])
+  @@index([workerId, atUtc])
 }

@@ -10,6 +10,7 @@ import { templatesRouter } from './routes/templates';
 import { scheduleRouter } from './routes/schedule';
 import { reportsRouter } from './routes/reports';
 import { adminRouter } from './routes/admin';
+import { clockRouter, punchesRouter } from './routes/clock';
 
 export function createApp() {
   const app = express();
@@ -19,11 +20,13 @@ export function createApp() {
   app.get('/api/health', (_req, res) => res.json({ ok: true, tz: config.defaultTz }));
   app.use('/api/public-config', publicConfigRouter);
   app.use('/api/auth', authRouter);
+  app.use('/api/me/clock', clockRouter);
   app.use('/api/me', meRouter);
   app.use('/api/workers', workersRouter);
   app.use('/api/templates', templatesRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/punches', punchesRouter);
   app.use('/api', scheduleRouter);
 
   // In production, serve the built React app from the same origin.

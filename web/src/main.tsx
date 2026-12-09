@@ -9,6 +9,7 @@ import { WorkersPage } from './pages/WorkersPage';
 import { TemplatesPage } from './pages/TemplatesPage';
 import { ActivityPage, MyShiftsPage, ReportsPage, SettingsPage } from './pages/OtherPages';
 import { AdminsPage } from './pages/AdminsPage';
+import { TimePunchesPage } from './pages/TimePunchesPage';
 import {
   ForgotPasswordPage,
   LandingPage,
@@ -78,6 +79,7 @@ function Shell() {
               <NavLink to="/workers">Workers</NavLink>
               <NavLink to="/templates">Templates</NavLink>
               <NavLink to="/reports">Reports</NavLink>
+              <NavLink to="/punches">Time punches</NavLink>
               <NavLink to="/activity">Activity</NavLink>
               <NavLink to="/settings">Settings</NavLink>
               <NavLink to="/admins">Admins</NavLink>
@@ -98,6 +100,7 @@ function Shell() {
               <Route path="/workers" element={<WorkersPage />} />
               <Route path="/templates" element={<TemplatesPage />} />
               <Route path="/reports" element={<ReportsPage />} />
+              <Route path="/punches" element={<TimePunchesPage />} />
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/admins" element={<AdminsPage />} />
