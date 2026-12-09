@@ -137,6 +137,8 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `GET/POST/DELETE /admin/users…` | Invite, reset or remove admins (the owner can't be removed) |
 | `POST /workers/:id/invite`, `…/send-password-reset`, `DELETE /workers/:id/sign-in` | Worker sign-ins by email |
 | `GET /me/shifts?from&to` | Worker's own shifts, read-only (any role) |
+| `GET/POST /me/clock`, `GET /me/clock/history?from&to` | Worker clock in/out and breaks, for the Stratos Workforce app (workers) |
+| `GET /punches?from&to` | Clock-in sessions with their shift and how late or early they were |
 | `GET /shifts?from&to`, `GET /coverage?from&to` | Calendar data and the coverage engine |
 | `POST /weeks/:monday/generate` | Create a week's shifts from templates |
 | `POST /shifts`, `PATCH /shifts/:id`, `DELETE /shifts/:id[?force=true]` | Extra, edited, or removed shifts (gap-guarded) |
