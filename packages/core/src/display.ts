@@ -83,3 +83,46 @@ export function validateActualTimes(params: {
   }
   return issues;
 }
+
+/** Where a block sits in a day column: lane `lane` (0-based) of `lanes` side-by-side lanes. */
+export interface LanePlacement<T> {
+  item: T;
+  lane: number;
+  lanes: number;
+}
+
+/**
+ * Lay out blocks that share a day column so concurrent ones sit side by side
+ * instead of on top of each other (like a calendar app). Blocks that overlap in
+ * time, directly or through a chain of overlaps, form a group; each block gets
+ * the first lane that's free when it starts, and every block in a group is drawn
+ * at the group's width (1 / lanes). Blocks that only touch (one ends as the next
+ * starts, like a shift handoff) don't overlap. Output keeps the input order.
+ */
+export function layoutLanes<T extends { startMinute: number; endMinute: number }>(items: T[]): LanePlacement<T>[] {
+  const order = items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => a.item.startMinute - b.item.startMinute || b.item.endMinute - a.item.endMinute || a.index - b.index);
+  const out: LanePlacement<T>[] = new Array(items.length);
+  let group: { index: number; lane: number }[] = [];
+  let laneEnds: number[] = [];
+  let groupEnd = -Infinity;
+  const close = () => {
+    for (const g of group) out[g.index] = { item: items[g.index], lane: g.lane, lanes: laneEnds.length };
+    group = [];
+    laneEnds = [];
+  };
+  for (const { item, index } of order) {
+    if (item.startMinute >= groupEnd) {
+      close();
+      groupEnd = -Infinity;
+    }
+    let lane = laneEnds.findIndex((end) => end <= item.startMinute);
+    if (lane === -1) lane = laneEnds.push(item.endMinute) - 1;
+    else laneEnds[lane] = item.endMinute;
+    group.push({ index, lane });
+    groupEnd = Math.max(groupEnd, item.endMinute);
+  }
+  close();
+  return out;
+}

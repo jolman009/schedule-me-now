@@ -20,6 +20,8 @@ export function SchedulePage() {
   const month = params.get('month') ?? localDay(weekStart).startOf('month').toISODate()!;
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  /** Set when adding a concurrent shift from an existing one (same day and hours). */
+  const [sameTimeAs, setSameTimeAs] = useState<Shift | undefined>(undefined);
   const { toast } = useUi();
   const qc = useQueryClient();
 
@@ -143,7 +145,15 @@ export function SchedulePage() {
             {weekHasShifts ? 'Fill in missing shifts from templates' : 'Generate this week from templates'}
           </button>
         )}
-        <button className="secondary" onClick={() => setAdding(true)}>Add a shift</button>
+        <button
+          className="secondary"
+          onClick={() => {
+            setSameTimeAs(undefined);
+            setAdding(true);
+          }}
+        >
+          Add a shift
+        </button>
         <a className="btn secondary" href={downloadUrl('/reports/export/pdf', exportRange)}>Export PDF</a>
         <a className="btn secondary" href={downloadUrl('/reports/export/csv', exportRange)}>Export CSV</a>
         <a className="btn secondary" href={downloadUrl('/reports/export/ics', exportRange)}>Export ICS</a>
@@ -195,16 +205,29 @@ export function SchedulePage() {
       {adding && (
         <AddShiftDialog
           defaultDate={view === 'week' && (todayLocal() < weekStart || todayLocal() >= addDays(weekStart, 7)) ? weekStart : todayLocal()}
+          sameTimeAs={sameTimeAs}
           onClose={() => setAdding(false)}
           onCreated={(s) => {
             setAdding(false);
+            setSameTimeAs(undefined);
             // Jump to the week the shift is in, then open it so workers can be added.
             setParams({ view: 'week', week: weekStartOf(s.localDate) });
             setOpenShiftId(s.id);
           }}
         />
       )}
-      {openShift && <ShiftDialog shift={openShift} allShifts={shifts.data ?? []} onClose={() => setOpenShiftId(null)} />}
+      {openShift && (
+        <ShiftDialog
+          shift={openShift}
+          allShifts={shifts.data ?? []}
+          onClose={() => setOpenShiftId(null)}
+          onAddSameTime={(s) => {
+            setOpenShiftId(null);
+            setSameTimeAs(s);
+            setAdding(true);
+          }}
+        />
+      )}
     </>
   );
 }

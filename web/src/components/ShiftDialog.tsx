@@ -13,6 +13,8 @@ interface Props {
   /** Other shifts in view (for swaps). */
   allShifts: Shift[];
   onClose: () => void;
+  /** Open the "add a shift" form at this shift's day and hours (a concurrent shift). */
+  onAddSameTime?: (s: Shift) => void;
 }
 
 function IssueList({ issues }: { issues: Issue[] }) {
@@ -28,7 +30,7 @@ function IssueList({ issues }: { issues: Issue[] }) {
   );
 }
 
-export function ShiftDialog({ shift, allShifts, onClose }: Props) {
+export function ShiftDialog({ shift, allShifts, onClose, onAddSameTime }: Props) {
   const qc = useQueryClient();
   const { toast } = useUi();
   const guard = useGapGuard();
@@ -97,6 +99,11 @@ export function ShiftDialog({ shift, allShifts, onClose }: Props) {
         )}
       </p>
       <div className="row">
+        {onAddSameTime && (
+          <button className="small secondary" disabled={busy} onClick={() => onAddSameTime(shift)}>
+            Add another shift at this time
+          </button>
+        )}
         <button className="small danger" disabled={busy} onClick={deleteShift}>
           Delete shift
         </button>
