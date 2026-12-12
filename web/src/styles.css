@@ -173,8 +173,6 @@ th { background: var(--surface-2); }
   border: 2px solid #111827; color: #0a0a0a; font-size: 0.78rem; line-height: 1.25; text-align: left;
   cursor: pointer; min-height: 0; display: block; font-weight: 500;
 }
-.shift-block.lane-right { left: 52%; }
-.shift-block.with-lane { right: 50%; }
 .shift-block strong { display: block; font-size: 0.82rem; }
 .shift-block.open { background: var(--open-bg) !important; color: var(--open-text); border: 3px dashed #fff; outline: 2px solid #7f1d1d; }
 .shift-block.drop-target { outline: 4px solid var(--focus); }
