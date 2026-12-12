@@ -8,9 +8,11 @@ import type { Org } from './schedule';
  * ready — nothing else needs to change. (Sign-in emails — verification, invites,
  * password resets — are sent by Supabase Auth, not here.)
  */
-export type NotificationKind = 'ASSIGNED' | 'CHANGED' | 'OPEN' | 'CALLOUT' | 'UNASSIGNED';
+export type NotificationKind = 'ASSIGNED' | 'CHANGED' | 'OPEN' | 'CALLOUT' | 'UNASSIGNED' | 'TIME_OFF';
 
 interface Recipient {
+  /** The worker's id: when given, the message also lands in their worker-app inbox. */
+  id?: string;
   name: string;
   email?: string | null;
   phone?: string | null;
@@ -46,11 +48,40 @@ export async function notifyWorker(org: Org, kind: NotificationKind, to: Recipie
     OPEN: 'Open shift available',
     CALLOUT: 'Call-out recorded',
     UNASSIGNED: 'You were removed from a shift',
+    TIME_OFF: 'Time off update',
   };
   const subject = subjects[kind];
   const body = `${to.name}: ${shift.name}, ${when}.${extra ? ' ' + extra : ''}`;
   if (to.email) await deliver(org, 'EMAIL', to.email, subject, body, kind, shift.id);
   if (to.phone) await deliver(org, 'SMS', to.phone, subject, body, kind, shift.id);
+  if (to.id) await addAlert(org, to.id, { kind, title: subject, body: `${shift.name}, ${when}.${extra ? ' ' + extra : ''}`, shiftId: shift.id });
+}
+
+export type AlertKind = NotificationKind | 'TIME_OFF_APPROVED' | 'TIME_OFF_DENIED';
+
+/**
+ * Put a message in a worker's in-app inbox (the worker app's Alerts screen). If the worker
+ * turned the app's Notifications switch off, it's still kept, but arrives already read.
+ */
+export async function addAlert(
+  org: Pick<Org, 'organizationId'>,
+  workerId: string,
+  alert: { kind: AlertKind; title: string; body: string; shiftId?: string; timeOffId?: string },
+) {
+  const worker = await prisma.worker.findFirst({
+    where: { id: workerId, organizationId: org.organizationId },
+    select: { appAlertsEnabled: true },
+  });
+  if (!worker) return;
+  await prisma.alert.create({
+    data: { organizationId: org.organizationId, workerId, ...alert, readAt: worker.appAlertsEnabled ? null : new Date() },
+  });
+}
+
+/** Email this business's admins (stubbed like every other message). */
+export async function notifyAdmins(org: Org, subject: string, body: string, kind: string) {
+  const admins = await prisma.user.findMany({ where: { organizationId: org.organizationId, role: 'SUPERVISOR' } });
+  for (const a of admins) await deliver(org, 'EMAIL', a.email, subject, body, kind as NotificationKind);
 }
 
 /** Tell this business's admins a shift is open (unfilled). */

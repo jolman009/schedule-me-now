@@ -101,7 +101,7 @@ export function toProfile(w: WorkerRow): WorkerProfile {
     maxWeeklyHours: w.maxWeeklyHours,
     active: w.active,
     availability: w.availability.map((x) => ({ dayOfWeek: x.dayOfWeek, startTime: x.startTime, endTime: x.endTime })),
-    timeOff: w.timeOff.map((t) => ({ start: t.startUtc, end: t.endUtc, reason: t.reason })),
+    timeOff: w.timeOff.filter((t) => t.status === 'APPROVED').map((t) => ({ start: t.startUtc, end: t.endUtc, reason: t.reason })),
   };
 }
 
@@ -123,6 +123,9 @@ export function toTemplateDef(t: ShiftTemplate): ShiftTemplateDef {
 }
 
 // ---------- loading (always within one business) ----------
+/** Only approved time off blocks scheduling; pending or denied requests from the worker app don't. */
+export const APPROVED_TIME_OFF = { where: { status: 'APPROVED' }, orderBy: { startUtc: 'asc' } } as const;
+
 /** Assignments that could touch [from, to): padded by a day for early starts / overnight shifts. */
 export async function loadAssignments(org: Org, from: Date, to: Date, where: { workerId?: string } = {}) {
   return prisma.assignment.findMany({
@@ -141,7 +144,7 @@ export async function loadWorkers(org: Org) {
     where: { organizationId: org.organizationId },
     include: {
       availability: true,
-      timeOff: true,
+      timeOff: APPROVED_TIME_OFF,
       // Only whether a sign-in exists and if it's been accepted, never anything sensitive.
       user: { select: { email: true, authUserId: true } },
     },
@@ -153,7 +156,7 @@ export async function loadWorkers(org: Org) {
 export async function getWorker(org: Org, id: string) {
   const w = await prisma.worker.findFirst({
     where: { id, organizationId: org.organizationId },
-    include: { availability: true, timeOff: true, user: true },
+    include: { availability: true, timeOff: APPROVED_TIME_OFF, user: true },
   });
   if (!w) throw new HttpError(404, 'Worker not found');
   return w;
