@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { addDays, fmtRange, localWallToUtc, weekStartMonday, SITE_TZ } from '@shift/core';
 import { createApp } from '../src/app';
@@ -104,6 +104,16 @@ describe('gap guard', () => {
 });
 
 describe('assignment flow', () => {
+  // These use the seeded gap in the current week (week 1). Once those shifts have ended,
+  // planning rules only warn (record keeping, see past-shifts.test.ts), so later in the week
+  // the checks below would test the wrong thing. Run them as if it were Monday morning.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(at(week1, '09:00')) });
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   it('fills the open shift with a ranked candidate, rejecting double-booking', async () => {
     const shifts = (await request(app).get('/api/shifts').query(range(week1)).set(auth())).body;
     const open = shifts.find((s: { templateId: string }) => s.templateId === 'wed-eve');

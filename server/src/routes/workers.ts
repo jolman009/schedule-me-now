@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { effectiveInterval } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
-import { getWorker, guardGaps, loadWorkers, toTimes, todayIn, wagesByWorker } from '../schedule';
+import { APPROVED_TIME_OFF, getWorker, guardGaps, loadWorkers, toTimes, todayIn, wagesByWorker } from '../schedule';
 import { notifyOpenShift } from '../notify';
 import { AuthAdminError, getAuthAdmin, supabaseConfig } from '../supabase';
 
@@ -96,7 +96,7 @@ workersRouter.post(
     const { availability, ...data } = workerSchema.parse(req.body);
     const worker = await prisma.worker.create({
       data: { ...data, organizationId: org.organizationId, availability: availability ? { create: availability } : undefined },
-      include: { availability: true, timeOff: true },
+      include: { availability: true, timeOff: APPROVED_TIME_OFF },
     });
     await audit(org, 'worker.create', 'Worker', worker.id, `Created worker ${worker.name}`, undefined, worker);
     res.status(201).json(worker);
@@ -114,7 +114,7 @@ workersRouter.put(
         await tx.availability.deleteMany({ where: { workerId: before.id } });
         await tx.availability.createMany({ data: availability.map((a) => ({ ...a, workerId: before.id })) });
       }
-      return tx.worker.update({ where: { id: before.id }, data, include: { availability: true, timeOff: true } });
+      return tx.worker.update({ where: { id: before.id }, data, include: { availability: true, timeOff: APPROVED_TIME_OFF } });
     });
     const { user: _u, ...beforeLog } = before;
     await audit(org, 'worker.update', 'Worker', worker.id, `Updated worker ${worker.name}`, beforeLog, worker);
@@ -143,7 +143,7 @@ workersRouter.post(
       .object({ startUtc: z.coerce.date(), endUtc: z.coerce.date(), reason: z.string().max(200).default('') })
       .refine((v) => v.endUtc > v.startUtc, 'End must be after start')
       .parse(req.body);
-    const t = await prisma.timeOff.create({ data: { ...body, workerId: worker.id } });
+    const t = await prisma.timeOff.create({ data: { ...body, organizationId: org.organizationId, workerId: worker.id } });
     await audit(org, 'timeoff.create', 'TimeOff', t.id, `Added time off for ${worker.name}`, undefined, t);
     res.status(201).json(t);
   }),

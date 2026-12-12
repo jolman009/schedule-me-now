@@ -40,13 +40,15 @@ Schedule Me Now already covers copying a week (generate from templates), open sh
 ## Later ideas
 
 - **Billing** (for example Stripe subscriptions) if the app becomes a paid product: a free trial, then per-business plans.
-- **Staff self-service:** workers set their availability, request time off, and offer or pick up shifts from their phone.
+- **Staff self-service:** workers set their availability and offer or pick up shifts from their phone. (Time off requests, alerts and profile are done through the Stratos Workforce app.)
 - **Mobile-friendly "My shifts"** and add-to-calendar subscription links.
 - **More than one location** per business.
 - **Delete my business** (owner only), with a final export.
 
 ## Done
 
+- **Worker app: time off, alerts and profile (Dec 2026).** Workers request time off in the Stratos Workforce app; admins approve or deny it on the new **Time off** page, which lists any shifts the worker already has on those days. Only approved time off blocks scheduling. Shift changes and time-off decisions land in the worker's in-app alerts. Workers can update their phone number and turn alert badges off.
+- **Worker app: clock in and out (Dec 2026).** Punches from the Stratos Workforce app, shown on the **Time punches** page.
 - **Week start and shift delete (Dec 2026).** Each business picks the day its week starts on (Sunday by default for new sign-ups); a visible Delete shift button in the shift dialog.
 - **Multiple businesses (Dec 2026).** Supabase Auth sign-up with email verification, a landing page, "set up your business", invitations by email for workers and admins, password resets, a time zone per business, and full data isolation between businesses (with tests that try to cross it). Existing data became the first business, "My Business".
 - **Start fresh and worker delete.** Clear demo data from a business; permanently delete a worker.

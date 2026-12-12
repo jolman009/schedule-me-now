@@ -144,6 +144,7 @@ async function main() {
   // Hank has time off during week 2 (so he's filtered out of replacement lists then).
   await prisma.timeOff.create({
     data: {
+      organizationId,
       workerId: workerIds.hank,
       startUtc: localWallToUtc(addDays(week2, 2, tz), 0, tz),
       endUtc: localWallToUtc(addDays(week2, 4, tz), 0, tz),

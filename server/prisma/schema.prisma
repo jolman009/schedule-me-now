@@ -35,6 +35,8 @@ model Organization {
   wageRates     WageRate[]
   holidays      Holiday[]
   timePunches   TimePunch[]
+  timeOff       TimeOff[]
+  alerts        Alert[]
 }
 
 /// A person who can sign in. Sign-in itself is handled by Supabase Auth;
@@ -63,24 +65,27 @@ model User {
 }
 
 model Worker {
-  id             String         @id @default(cuid())
-  organizationId String
-  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
-  phone          String         @default("")
-  email          String         @default("")
-  maxWeeklyHours Int            @default(40)
-  color          String         @default("#93c5fd")
-  active         Boolean        @default(true)
-  notes          String         @default("")
-  user           User?
-  availability   Availability[]
-  timeOff        TimeOff[]
-  assignments    Assignment[]
-  wageRates      WageRate[]
-  timePunches    TimePunch[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  id               String         @id @default(cuid())
+  organizationId   String
+  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name             String
+  phone            String         @default("")
+  email            String         @default("")
+  maxWeeklyHours   Int            @default(40)
+  color            String         @default("#93c5fd")
+  active           Boolean        @default(true)
+  notes            String         @default("")
+  /// The worker app's Notifications switch: when off, new alerts arrive already read.
+  appAlertsEnabled Boolean        @default(true)
+  user             User?
+  availability     Availability[]
+  timeOff          TimeOff[]
+  assignments      Assignment[]
+  wageRates        WageRate[]
+  timePunches      TimePunch[]
+  alerts           Alert[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   @@index([organizationId])
 }
@@ -95,13 +100,30 @@ model Availability {
   endTime   String // "HH:mm"; "24:00" = end of day; end <= start wraps past midnight
 }
 
+/// Time off. Admins add it directly (APPROVED); workers request it from the worker app (PENDING
+/// until an admin approves or denies it). Only APPROVED time off blocks scheduling.
 model TimeOff {
-  id       String   @id @default(cuid())
-  workerId String
-  worker   Worker   @relation(fields: [workerId], references: [id], onDelete: Cascade)
-  startUtc DateTime
-  endUtc   DateTime
-  reason   String   @default("")
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workerId       String
+  worker         Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  startUtc       DateTime
+  endUtc         DateTime
+  reason         String       @default("")
+  status         String       @default("APPROVED") // PENDING | APPROVED | DENIED | CANCELLED
+  type           String       @default("OTHER") // VACATION | SICK | PERSONAL | BEREAVEMENT | OTHER
+  /// Whole days asked for, business local dates (YYYY-MM-DD). Set for requests from the worker app.
+  startDate      String?
+  endDate        String?
+  source         String       @default("ADMIN") // ADMIN | WORKER_APP
+  decisionNote   String       @default("")
+  decidedAt      DateTime?
+  decidedByEmail String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, status])
+  @@index([workerId])
 }
 
 /// Configurable shift definition. A shift belongs to the day it STARTS on.
@@ -282,4 +304,24 @@ model TimePunch {
 
   @@index([organizationId, atUtc])
   @@index([workerId, atUtc])
+}
+
+/// One message in a worker's in-app inbox (the worker app's Alerts screen).
+model Alert {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workerId       String
+  worker         Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  /// ASSIGNED | CHANGED | OPEN | CALLOUT | UNASSIGNED | TIME_OFF_APPROVED | TIME_OFF_DENIED
+  kind           String
+  title          String
+  body           String
+  shiftId        String?
+  timeOffId      String?
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([workerId, createdAt])
+  @@index([organizationId])
 }
