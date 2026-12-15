@@ -37,6 +37,7 @@ model Organization {
   timePunches   TimePunch[]
   timeOff       TimeOff[]
   alerts        Alert[]
+  shiftRequests ShiftRequest[]
 }
 
 /// A person who can sign in. Sign-in itself is handled by Supabase Auth;
@@ -84,6 +85,8 @@ model Worker {
   wageRates        WageRate[]
   timePunches      TimePunch[]
   alerts           Alert[]
+  shiftRequests    ShiftRequest[] @relation("ShiftRequestRequester")
+  swapRequestsIn   ShiftRequest[] @relation("ShiftRequestTarget")
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -185,6 +188,7 @@ model Shift {
   headcount      Int            @default(1)
   breakMinutes   Int            @default(0)
   assignments    Assignment[]
+  requests       ShiftRequest[]
   createdAt      DateTime       @default(now())
 
   @@index([organizationId, startUtc])
@@ -192,21 +196,23 @@ model Shift {
 }
 
 model Assignment {
-  id               String       @id @default(cuid())
+  id               String         @id @default(cuid())
   organizationId   String
-  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   shiftId          String
-  shift            Shift        @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  shift            Shift          @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   workerId         String
-  worker           Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
-  status           String       @default("ASSIGNED") // ASSIGNED | CALLED_OUT
+  worker           Worker         @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  status           String         @default("ASSIGNED") // ASSIGNED | CALLED_OUT
   actualStartUtc   DateTime?
   actualEndUtc     DateTime?
-  earlyStartReason String       @default("")
-  calloutReason    String       @default("")
+  earlyStartReason String         @default("")
+  calloutReason    String         @default("")
   timePunches      TimePunch[]
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  swapsOffered     ShiftRequest[] @relation("SwapGive")
+  swapsWanted      ShiftRequest[] @relation("SwapTake")
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   @@index([organizationId])
   @@index([workerId])
@@ -306,6 +312,44 @@ model TimePunch {
   @@index([workerId, atUtc])
 }
 
+/// A worker's request from the worker app to change who works a shift. Needs an admin's OK.
+///  - PICKUP: take an open shift (one with fewer people than it needs).
+///  - SWAP: trade one of my shifts for a coworker's. The coworker accepts first, then an admin approves.
+/// Call-outs aren't requests: they take effect at once (see recordCallout).
+model ShiftRequest {
+  id                  String       @id @default(cuid())
+  organizationId      String
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type                String // PICKUP | SWAP
+  /// WAITING_FOR_COWORKER (swap only) → PENDING → APPROVED | DENIED; or DECLINED (by the coworker) or CANCELLED
+  status              String
+  requesterId         String
+  requester           Worker       @relation("ShiftRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  /// The shift the requester wants: the open shift (pickup) or the coworker's shift (swap).
+  shiftId             String
+  shift               Shift        @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  /// Swap only: the requester's own assignment they give away.
+  assignmentId        String?
+  assignment          Assignment?  @relation("SwapGive", fields: [assignmentId], references: [id], onDelete: SetNull)
+  /// Swap only: the coworker's assignment the requester takes.
+  targetAssignmentId  String?
+  targetAssignment    Assignment?  @relation("SwapTake", fields: [targetAssignmentId], references: [id], onDelete: SetNull)
+  targetWorkerId      String?
+  targetWorker        Worker?      @relation("ShiftRequestTarget", fields: [targetWorkerId], references: [id], onDelete: Cascade)
+  note                String       @default("")
+  coworkerRespondedAt DateTime?
+  decisionNote        String       @default("")
+  decidedAt           DateTime?
+  decidedByEmail      String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@index([organizationId, status])
+  @@index([requesterId])
+  @@index([targetWorkerId])
+  @@index([shiftId])
+}
+
 /// One message in a worker's in-app inbox (the worker app's Alerts screen).
 model Alert {
   id             String       @id @default(cuid())
@@ -314,6 +358,7 @@ model Alert {
   workerId       String
   worker         Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
   /// ASSIGNED | CHANGED | OPEN | CALLOUT | UNASSIGNED | TIME_OFF_APPROVED | TIME_OFF_DENIED
+  /// | PICKUP_APPROVED | PICKUP_DENIED | SWAP_REQUEST | SWAP_DECLINED | SWAP_APPROVED | SWAP_DENIED | SWAP_CANCELLED
   kind           String
   title          String
   body           String
