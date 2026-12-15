@@ -1,35 +1,95 @@
 import { EARLY_START_LABEL } from '@shift/core';
 import type { Coverage } from '../types';
 import { DateTime } from 'luxon';
+import { useState } from 'react';
 import { fmt, fmtRange, getWeekStart, hours, inTz } from '../time';
 
-/** Prominent GAP alerts with exact start/end. */
+/**
+ * Remembers whether a panel is minimized, per browser, so the choice survives a reload.
+ * Only the display changes: nothing here touches shifts or coverage data.
+ */
+function useCollapsed(key: string): [boolean, () => void] {
+  const storageKey = `collapsed:${key}`;
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(storageKey) === '1';
+    } catch {
+      return false; // storage blocked (e.g. private mode): just start expanded
+    }
+  });
+  const toggle = () =>
+    setCollapsed((c) => {
+      const next = !c;
+      try {
+        if (next) localStorage.setItem(storageKey, '1');
+        else localStorage.removeItem(storageKey);
+      } catch {
+        /* ignore: the toggle still works for this visit */
+      }
+      return next;
+    });
+  return [collapsed, toggle];
+}
+
+/** Small minimize / expand button shown in the top-right of an alert panel. */
+function CollapseButton({ collapsed, onClick, controls, label }: { collapsed: boolean; onClick: () => void; controls: string; label: string }) {
+  return (
+    <button
+      type="button"
+      className="collapse-btn"
+      onClick={onClick}
+      aria-expanded={!collapsed}
+      aria-controls={controls}
+      title={collapsed ? `Show ${label}` : `Minimize ${label}`}
+    >
+      {collapsed ? 'Show ▾' : 'Minimize ▴'}
+    </button>
+  );
+}
+
+/** Prominent GAP alerts with exact start/end. Can be minimized to a one-line summary. */
 export function GapAlerts({ coverage }: { coverage: Coverage }) {
+  const [collapsed, toggle] = useCollapsed('gaps');
   if (!coverage.gaps.length) return null;
   return (
-    <div className="gap-alert" role="alert" aria-live="assertive">
-      <span className="gap-word">GAP</span>
-      {coverage.gaps.length === 1 ? '1 period' : `${coverage.gaps.length} periods`} with NO ONE on site:
-      <ul>
-        {coverage.gaps.map((g) => (
-          <li key={g.start}>
-            {fmtRange(g.start, g.end)} — {hours(g.minutes)}
-          </li>
-        ))}
-      </ul>
+    <div className={`gap-alert collapsible${collapsed ? ' is-collapsed' : ''}`} role="alert" aria-live="assertive">
+      <div className="collapsible-head">
+        <span>
+          <span className="gap-word">GAP</span>
+          {coverage.gaps.length === 1 ? '1 period' : `${coverage.gaps.length} periods`} with NO ONE on site{collapsed ? '' : ':'}
+        </span>
+        <CollapseButton collapsed={collapsed} onClick={toggle} controls="gap-list" label="gap list" />
+      </div>
+      {!collapsed && (
+        <ul id="gap-list">
+          {coverage.gaps.map((g) => (
+            <li key={g.start}>
+              {fmtRange(g.start, g.end)} — {hours(g.minutes)}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
 /** Shifts with fewer people than they need. Separate from GAPs: someone may still be on site. */
 export function UnderstaffedAlerts({ coverage }: { coverage: Coverage }) {
+  const [collapsed, toggle] = useCollapsed('understaffed');
   if (!coverage.understaffed?.length) return null;
   return (
-    <div className="issue warning" role="status">
-      <strong>Understaffed:</strong> {coverage.understaffed.length === 1 ? '1 shift needs' : `${coverage.understaffed.length} shifts need`} more people
-      <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-        {coverage.understaffed.map((u) => <li key={u.shiftId}>{u.label}</li>)}
-      </ul>
+    <div className={`issue warning collapsible${collapsed ? ' is-collapsed' : ''}`} role="status">
+      <div className="collapsible-head">
+        <span>
+          <strong>Understaffed:</strong> {coverage.understaffed.length === 1 ? '1 shift needs' : `${coverage.understaffed.length} shifts need`} more people
+        </span>
+        <CollapseButton collapsed={collapsed} onClick={toggle} controls="understaffed-list" label="understaffed list" />
+      </div>
+      {!collapsed && (
+        <ul id="understaffed-list" style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+          {coverage.understaffed.map((u) => <li key={u.shiftId}>{u.label}</li>)}
+        </ul>
+      )}
     </div>
   );
 }
