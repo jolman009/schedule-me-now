@@ -31,6 +31,8 @@ export interface Session {
   breakStartedAt: Date | null;
   breakSeconds: number;
   workedSeconds: number;
+  /** Each break in order. `end` is null while the break is still running. */
+  breaks: { start: Date; end: Date | null }[];
   punches: TimePunch[];
 }
 
@@ -51,6 +53,7 @@ export function toSessions(punches: TimePunch[], now: Date): Session[] {
         breakStartedAt: null,
         breakSeconds: 0,
         workedSeconds: 0,
+        breaks: [],
         punches: [p],
       };
       sessions.push(cur);
@@ -58,10 +61,14 @@ export function toSessions(punches: TimePunch[], now: Date): Session[] {
     }
     if (!cur || cur.clockOutAt) continue; // a stray punch outside a session is ignored
     cur.punches.push(p);
-    if (p.type === 'BREAK_START') cur.breakStartedAt = p.atUtc;
+    if (p.type === 'BREAK_START' && !cur.breakStartedAt) {
+      cur.breakStartedAt = p.atUtc;
+      cur.breaks.push({ start: p.atUtc, end: null });
+    }
     if (p.type === 'BREAK_END' && cur.breakStartedAt) {
       cur.breakSeconds += secondsBetween(cur.breakStartedAt, p.atUtc);
       cur.breakStartedAt = null;
+      cur.breaks[cur.breaks.length - 1].end = p.atUtc;
     }
     if (p.type === 'CLOCK_OUT') cur.clockOutAt = p.atUtc;
   }
@@ -266,6 +273,8 @@ async function sessionsIn(orgId: string, from: Date, to: Date, workerId?: string
     .map(({ s, worker }) => {
       const shift = s.assignmentId ? byId.get(s.assignmentId)?.shift ?? null : null;
       return {
+        /** The clock-in punch's id: stable, so the app can open one session. */
+        id: s.punches[0].id,
         worker,
         shift,
         clockInAt: s.clockInAt,
@@ -274,6 +283,11 @@ async function sessionsIn(orgId: string, from: Date, to: Date, workerId?: string
         onBreak: !!s.breakStartedAt && !s.clockOutAt,
         workedMinutes: Math.round(s.workedSeconds / 60),
         breakMinutes: Math.round(s.breakSeconds / 60),
+        breaks: s.breaks.map((b) => ({
+          startAt: b.start,
+          endAt: b.end,
+          minutes: Math.round(secondsBetween(b.start, b.end ?? s.clockOutAt ?? now) / 60),
+        })),
         lateMinutes: shift ? minutes(s.clockInAt.getTime() - shift.startUtc.getTime()) : null,
         leftEarlyMinutes: shift && s.clockOutAt ? minutes(shift.endUtc.getTime() - s.clockOutAt.getTime()) : null,
         punches: s.punches.map(punchView),

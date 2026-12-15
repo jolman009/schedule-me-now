@@ -132,6 +132,19 @@ describe('worker clock', () => {
     expect(res.body.sessions).toHaveLength(1);
     expect(res.body.sessions[0].worker.name).toBe('Wally Worker');
   });
+
+  it('gives each session an id, its breaks and its shift, for the app’s detail screen', async () => {
+    const range = { from: new Date(Date.now() - HOUR).toISOString(), to: new Date(Date.now() + HOUR).toISOString() };
+    const res = await request(app).get('/api/me/clock/history').query(range).set(as(worker));
+    const [s] = res.body.sessions;
+    const clockIn = await prisma.timePunch.findFirstOrThrow({ where: { workerId: ids.worker, type: 'CLOCK_IN' } });
+    expect(s.id).toBe(clockIn.id);
+    expect(s.breaks).toHaveLength(1);
+    expect(s.breaks[0].endAt).not.toBeNull();
+    expect(s.breaks[0].minutes).toBeGreaterThanOrEqual(0);
+    expect(s.shift).toMatchObject({ name: 'Morning' });
+    expect(s.punches.map((p: { type: string }) => p.type)).toEqual(['CLOCK_IN', 'BREAK_START', 'BREAK_END', 'CLOCK_OUT']);
+  });
 });
 
 describe('admin time punches report', () => {
@@ -175,5 +188,18 @@ describe('session totals', () => {
     expect(done).toMatchObject({ workedSeconds: 45 * 60, breakSeconds: 15 * 60 });
     expect(open.clockOutAt).toBeNull();
     expect(open).toMatchObject({ workedSeconds: 10 * 60, breakSeconds: 10 * 60 });
+  });
+
+  it('lists each break, with a running one left open', () => {
+    const at = (m: number) => new Date(Date.UTC(2026, 0, 1, 8, m));
+    const [done, open] = toSessions(
+      [p('CLOCK_IN', 0), p('BREAK_START', 30), p('BREAK_END', 45), p('BREAK_START', 50), p('BREAK_END', 55), p('CLOCK_OUT', 60), p('CLOCK_IN', 100), p('BREAK_START', 110)],
+      at(120),
+    );
+    expect(done.breaks).toEqual([
+      { start: at(30), end: at(45) },
+      { start: at(50), end: at(55) },
+    ]);
+    expect(open.breaks).toEqual([{ start: at(110), end: null }]);
   });
 });
