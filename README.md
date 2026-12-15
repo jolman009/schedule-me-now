@@ -124,7 +124,7 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `.github/workflows/deploy.yml` | CI/CD: test → migrate Supabase → deploy to Vercel |
 | `Dockerfile` | The container Vercel builds and runs (`vercel.json` sets the Container preset) |
 | `server/build.mjs` | Compiles the server to `server/dist/index.js` so production starts with plain `node` (about twice as fast as compiling TypeScript at startup) |
-| `web/src/pages/*.tsx` | Schedule, Workers, Templates, Reports, Activity (audit + notifications), Settings, Admins, My shifts; `AccountPages.tsx` has the landing page, sign-in, sign-up, forgot/set password and "set up your business" |
+| `web/src/pages/*.tsx` | Schedule, Workers, Templates, Reports, Activity (audit + notifications), Settings, Admins, Time off, Shift requests, My shifts; `AccountPages.tsx` has the landing page, sign-in, sign-up, forgot/set password and "set up your business" |
 | `web/src/components/*.tsx` | WeekView, MonthView, ShiftDialog, Coverage timeline and GAP alerts, toasts and modal |
 
 ### API summary (all under `/api`; supervisor-only unless noted)
@@ -142,7 +142,12 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `GET/POST /me/time-off`, `POST /me/time-off/:id/cancel` | Worker's own time off and requests (pending until an admin decides) |
 | `GET /me/alerts`, `POST /me/alerts/:id/read`, `POST /me/alerts/read-all` | Worker's in-app alerts: shift changes and time-off decisions |
 | `GET/PATCH /me/profile` | Worker's own profile; they can change their phone and the alerts switch |
+| `GET /me/open-shifts` | Shifts in the next two weeks that still need people, for a worker to pick up |
+| `POST /me/assignments/:id/callout` | Worker calls out of their own shift (takes effect at once; admins are told and the shift is offered to replacements) |
+| `GET /me/swap-options?assignmentId` | Coworkers' shifts a worker could swap one of theirs for |
+| `GET/POST /me/shift-requests`, `POST /me/shift-requests/:id/{cancel,accept,decline}` | Worker pickup and swap requests (a swap waits for the coworker to accept, then for an admin) |
 | `GET /time-off?status`, `POST /time-off/:id/approve`, `POST /time-off/:id/deny` | Admin review of time-off requests, with overlapping shifts |
+| `GET /shift-requests`, `POST /shift-requests/:id/{approve,deny}` | Admin review of pickups and swaps (approval runs the normal scheduling checks) |
 | `GET /shifts?from&to`, `GET /coverage?from&to` | Calendar data and the coverage engine |
 | `POST /weeks/:monday/generate` | Create a week's shifts from templates |
 | `POST /shifts`, `PATCH /shifts/:id`, `DELETE /shifts/:id[?force=true]` | Extra, edited, or removed shifts (gap-guarded) |

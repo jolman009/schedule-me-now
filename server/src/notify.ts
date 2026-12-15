@@ -57,7 +57,16 @@ export async function notifyWorker(org: Org, kind: NotificationKind, to: Recipie
   if (to.id) await addAlert(org, to.id, { kind, title: subject, body: `${shift.name}, ${when}.${extra ? ' ' + extra : ''}`, shiftId: shift.id });
 }
 
-export type AlertKind = NotificationKind | 'TIME_OFF_APPROVED' | 'TIME_OFF_DENIED';
+export type AlertKind =
+  | NotificationKind
+  | 'TIME_OFF_APPROVED'
+  | 'TIME_OFF_DENIED'
+  | 'PICKUP_DENIED'
+  | 'SWAP_REQUEST'
+  | 'SWAP_DECLINED'
+  | 'SWAP_ACCEPTED'
+  | 'SWAP_DENIED'
+  | 'SWAP_CANCELLED';
 
 /**
  * Put a message in a worker's in-app inbox (the worker app's Alerts screen). If the worker
