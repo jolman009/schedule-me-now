@@ -167,12 +167,12 @@ describe('worker weekly earnings report', () => {
     expect(total).toContain('Week total');
     expect(total).toContain(((32 * 2150 + 12 * 3225) / 100).toFixed(2));
     expect(total).toContain('Reached');
-    // Query-string token works (that's how the browser download link authenticates).
+    // A token in the URL is refused: it would leak through browser history and server logs.
     const viaLink = await request(app).get('/api/reports/earnings/export/csv').query({ week: MONDAY, token: sup });
-    expect(viaLink.status).toBe(200);
+    expect(viaLink.status).toBe(401);
     // Workers can't download it.
     const alice = await demoToken('alice');
-    expect((await request(app).get('/api/reports/earnings/export/csv').query({ week: MONDAY, token: alice })).status).toBe(403);
+    expect((await request(app).get('/api/reports/earnings/export/csv').query({ week: MONDAY }).set({ Authorization: `Bearer ${alice}` })).status).toBe(403);
   });
 
   it('splits a shift that runs past midnight into the next week: only the hours before midnight count this week', async () => {

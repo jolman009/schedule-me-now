@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { ApiError, GapWithLabel } from '../api';
+import { ApiError, downloadFile, GapWithLabel } from '../api';
 import { hours } from '../time';
 
 // ---------- toasts ----------
@@ -141,4 +141,39 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 export function errorText(e: unknown) {
   if (e instanceof ApiError) return e.message;
   return e instanceof Error ? e.message : 'Something went wrong';
+}
+
+/**
+ * A button that downloads a file from the API (see downloadFile). Looks like the old
+ * export links, shows "Downloading…" while it works, and toasts if it fails.
+ */
+export function DownloadButton({ path, params, className = 'secondary', title, children }: {
+  path: string;
+  params: Record<string, string>;
+  className?: string;
+  title?: string;
+  children: ReactNode;
+}) {
+  const { toast } = useUi();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className={className}
+      title={title}
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await downloadFile(path, params);
+        } catch (e) {
+          toast('error', `Download failed: ${errorText(e)}`);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? 'Downloading…' : children}
+    </button>
+  );
 }

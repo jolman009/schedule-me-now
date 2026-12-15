@@ -3,13 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
 import { EARLY_START_LABEL, WorkerWeekReport, formatMoney } from '@shift/core';
-import { api, downloadUrl, GapWithLabel } from '../api';
+import { api, GapWithLabel } from '../api';
 import { useAuth } from '../auth';
 import type { RulesConfig, EarlyStartInfo, Holiday } from '../types';
 import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtRange, getTz, hours, scheduleWeekRange, weekStartOf } from '../time';
 import { WeekStartSelect } from '../components/WeekStartSelect';
 import { WorkerEarningsReport } from './EarningsReport';
-import { errorText, useUi } from '../components/ui';
+import { DownloadButton, errorText, useUi } from '../components/ui';
 
 // ---------- Reports ----------
 interface WeeklyReport {
@@ -38,8 +38,8 @@ export function ReportsPage() {
         </div>
         <button className="secondary no-print" onClick={() => go({ week: addDays(week, -7) })}>← Prev</button>
         <button className="secondary no-print" onClick={() => go({ week: addDays(week, 7) })}>Next →</button>
-        <a className="btn secondary no-print" href={downloadUrl('/reports/export/pdf', range)}>PDF</a>
-        <a className="btn secondary no-print" href={downloadUrl('/reports/export/csv', range)}>CSV</a>
+        <DownloadButton className="secondary no-print" path="/reports/export/pdf" params={range}>PDF</DownloadButton>
+        <DownloadButton className="secondary no-print" path="/reports/export/csv" params={range}>CSV</DownloadButton>
       </div>
       {tab === 'earnings' && <WorkerEarningsReport week={week} workerId={workerId} onWorker={(id) => go({ tab: 'earnings', worker: id })} />}
       {tab === 'team' && r && (
@@ -340,7 +340,7 @@ export function MyShiftsPage() {
         <h1 style={{ margin: 0, marginRight: 'auto' }}>My shifts · week of {DateTime.fromISO(week).toFormat('LLL d')}</h1>
         <button className="secondary" onClick={() => setParams({ week: addDays(week, -7) })}>← Prev</button>
         <button className="secondary" onClick={() => setParams({ week: addDays(week, 7) })}>Next →</button>
-        <a className="btn secondary" href={downloadUrl('/reports/export/ics', range)}>Add to calendar (ICS)</a>
+        <DownloadButton path="/reports/export/ics" params={range}>Add to calendar (ICS)</DownloadButton>
       </div>
       <p className="muted">Read-only. Contact your supervisor to change a shift. Times are {getTz().replace(/_/g, ' ')}.</p>
       {list.length === 0 && <p>No shifts this week.</p>}

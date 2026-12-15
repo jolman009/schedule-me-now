@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
 
-import { api, downloadUrl } from '../api';
+import { api } from '../api';
 import type { Coverage, Shift, Worker, ChainProblem } from '../types';
 import { addDays, calendarWeekRange, currentWeekStart, localDay, localWallToUtc, todayLocal, weekStartOf } from '../time';
 import { WeekView } from '../components/WeekView';
@@ -11,7 +11,7 @@ import { MonthView, monthGridRange } from '../components/MonthView';
 import { ShiftDialog } from '../components/ShiftDialog';
 import { AddShiftDialog } from '../components/AddShiftDialog';
 import { CoverageTimeline, EarlyStartList, GapAlerts, UnderstaffedAlerts } from '../components/Coverage';
-import { errorText, useUi } from '../components/ui';
+import { DownloadButton, errorText, useUi } from '../components/ui';
 
 export function SchedulePage() {
   const [params, setParams] = useSearchParams();
@@ -154,9 +154,9 @@ export function SchedulePage() {
         >
           Add a shift
         </button>
-        <a className="btn secondary" href={downloadUrl('/reports/export/pdf', exportRange)}>Export PDF</a>
-        <a className="btn secondary" href={downloadUrl('/reports/export/csv', exportRange)}>Export CSV</a>
-        <a className="btn secondary" href={downloadUrl('/reports/export/ics', exportRange)}>Export ICS</a>
+        <DownloadButton path="/reports/export/pdf" params={exportRange}>Export PDF</DownloadButton>
+        <DownloadButton path="/reports/export/csv" params={exportRange}>Export CSV</DownloadButton>
+        <DownloadButton path="/reports/export/ics" params={exportRange}>Export ICS</DownloadButton>
       </div>
 
       {shifts.isLoading && <p>Loading schedule…</p>}

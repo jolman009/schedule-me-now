@@ -75,8 +75,9 @@ declare global {
 
 function bearer(req: Request): string | undefined {
   const header = req.headers.authorization ?? '';
-  // Downloads (CSV/ICS/PDF) are plain links, so they pass the token as ?token=.
-  return header.startsWith('Bearer ') ? header.slice(7) : (req.query.token as string | undefined);
+  // Only the Authorization header. A token in the URL (?token=) is ignored on purpose:
+  // URLs are kept in browser history and server logs, where a token could leak.
+  return header.startsWith('Bearer ') ? header.slice(7) : undefined;
 }
 
 /** Verify the Supabase access token only. Used by onboarding, before a business exists. */
