@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { appOrigin, getSupabase } from '../supabase';
 import { WeekStartSelect } from '../components/WeekStartSelect';
+import { BrandLockup } from '../components/Brand';
 import type { User } from '../types';
 
 export const MIN_PASSWORD = 10;
@@ -13,7 +14,7 @@ function AuthCard({ title, children, wide = false }: { title: string; children: 
   return (
     <div className={`login card ${wide ? 'wide' : ''}`}>
       <p className="brand-small">
-        <Link to="/">🕒 Schedule Me Now</Link>
+        <Link to="/" aria-label="Schedule Me Now home"><BrandLockup size={40} /></Link>
       </p>
       <h1>{title}</h1>
       {children}
@@ -89,7 +90,7 @@ export function LandingPage() {
   return (
     <div className="landing">
       <header className="landing-header">
-        <span className="brand">🕒 Schedule Me Now</span>
+        <span className="brand"><BrandLockup size={36} /></span>
         <nav aria-label="Account" className="row">
           <Link className="btn secondary on-dark" to="/signin">Sign in</Link>
           <Link className="btn on-dark-solid" to="/signup">Create account</Link>
@@ -97,6 +98,7 @@ export function LandingPage() {
       </header>
       <main id="main">
         <section className="hero">
+          <img className="hero-mark" src="/brand/mark.png" alt="" width={256} height={256} />
           <h1>Staff every shift, with no gaps.</h1>
           <p className="lede">
             Shift scheduling for small businesses that can’t leave the doors unattended: build the week, see coverage at a

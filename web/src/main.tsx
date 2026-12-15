@@ -20,6 +20,7 @@ import {
   SignInPage,
   SignUpPage,
 } from './pages/AccountPages';
+import { BrandMark } from './components/Brand';
 import './styles.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: 1 } } });
@@ -73,7 +74,7 @@ function Shell() {
     <>
       <a href="#main" className="skip-link">Skip to content</a>
       <header className="app-header">
-        <span className="brand">🕒 {user.organizationName}</span>
+        <span className="brand"><BrandMark size={28} /> {user.organizationName}</span>
         <nav aria-label="Main">
           {sup ? (
             <>
