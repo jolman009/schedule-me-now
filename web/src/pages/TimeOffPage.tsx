@@ -18,6 +18,7 @@ interface TimeOffRequest {
   decidedAt: string | null;
   decidedBy: string | null;
   decisionNote: string;
+  cancelledAt: string | null;
   worker: { id: string; name: string; color: string };
   /** The worker's own shifts during the time off. Approving doesn't remove them. */
   conflicts: { assignmentId: string; id: string; name: string; startUtc: string; endUtc: string }[];
@@ -136,7 +137,7 @@ export function TimeOffPage() {
                     <td><span className={BADGE[r.status]}>{r.status.toLowerCase()}</span></td>
                     <td>
                       {r.status === 'CANCELLED' ? (
-                        <span className="muted">Cancelled by the worker</span>
+                        <span className="muted">Cancelled by the worker{r.cancelledAt ? `, ${fmt(r.cancelledAt)}` : ''}</span>
                       ) : (
                         <>
                           {r.decidedBy}, {r.decidedAt ? fmt(r.decidedAt) : ''}

@@ -54,6 +54,7 @@ function view(t: TimeOff, tz: string, names: Map<string, string>) {
     decidedAt: t.decidedAt,
     decidedBy: t.decidedByEmail ? names.get(t.decidedByEmail) ?? t.decidedByEmail : null,
     decisionNote: t.decisionNote,
+    cancelledAt: t.cancelledAt,
   };
 }
 
@@ -68,7 +69,11 @@ function workerOf(req: Request) {
 export const myTimeOffRouter = Router();
 myTimeOffRouter.use(requireAuth);
 
-/** All my time off: requests in any state and time off my admin added. Newest first. */
+/**
+ * All my time off: requests in any state and time off my admin added. Newest first.
+ * Pending and approved time off that hasn't ended also lists my shifts during it, because
+ * approving doesn't take me off them (I may need to swap or call out, or ask my manager).
+ */
 myTimeOffRouter.get(
   '/',
   ah(async (req, res) => {
@@ -79,9 +84,17 @@ myTimeOffRouter.get(
       take: 200,
     });
     const names = await adminNames(org.organizationId, rows.map((r) => r.decidedByEmail));
-    res.json({ requests: rows.map((r) => view(r, org.tz, names)) });
+    const now = Date.now();
+    const requests = await Promise.all(
+      rows.map(async (r) => ({
+        ...view(r, org.tz, names),
+        shifts: (r.status === 'PENDING' || r.status === 'APPROVED') && r.endUtc.getTime() > now ? await conflictingShifts(org, r) : [],
+      })),
+    );
+    res.json({ requests });
   }),
 );
+
 
 /** A real calendar date as YYYY-MM-DD (so 2026-02-30 is refused, not rolled over). */
 const isoDate = z
@@ -166,7 +179,7 @@ myTimeOffRouter.post(
     const cancellable = t.status === 'PENDING' || (t.status === 'APPROVED' && t.source === 'WORKER_APP' && t.startUtc.getTime() > Date.now());
     if (!cancellable) throw new HttpError(409, 'This request can’t be cancelled any more. Ask your manager.', { code: 'BAD_STATE', status: t.status });
 
-    const updated = await prisma.timeOff.update({ where: { id: t.id }, data: { status: 'CANCELLED' } });
+    const updated = await prisma.timeOff.update({ where: { id: t.id }, data: { status: 'CANCELLED', cancelledAt: new Date() } });
     await audit(org, 'timeoff.cancel', 'TimeOff', t.id, `${org.name} cancelled a time-off request`, t, updated);
     if (t.status === 'APPROVED') {
       await notifyAdmins(org, `Time off cancelled: ${org.name}`, `${org.name} cancelled approved time off, ${fmtRange(t.startUtc, t.endUtc, org.tz)}.`, 'TIME_OFF');
@@ -216,7 +229,7 @@ timeOffRouter.get(
   }),
 );
 
-/** The worker's own (not called-out) shifts during the time off. Approving doesn't remove them. */
+/** The worker's own (not called-out) shifts during the time off. Approving doesn't remove them. Shown to admins and to the worker. */
 async function conflictingShifts(org: AuthUser, t: TimeOff) {
   const rows = await prisma.assignment.findMany({
     where: {

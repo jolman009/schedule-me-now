@@ -123,6 +123,8 @@ model TimeOff {
   decisionNote   String       @default("")
   decidedAt      DateTime?
   decidedByEmail String?
+  /// When the worker withdrew it (status CANCELLED).
+  cancelledAt    DateTime?
   createdAt      DateTime     @default(now())
 
   @@index([organizationId, status])
