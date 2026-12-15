@@ -155,7 +155,7 @@ describe('exports', () => {
     const csv = await request(app).get('/api/reports/export/csv').query(q).set(auth());
     expect(csv.text.split('\r\n')[0]).toContain('Early start hours');
     expect(csv.text).toContain('4.00');
-    const ics = await request(app).get('/api/reports/export/ics').query({ ...q, token: workerToken });
+    const ics = await request(app).get('/api/reports/export/ics').query(q).set({ Authorization: `Bearer ${workerToken}` });
     expect(ics.text).toContain('BEGIN:VCALENDAR');
     expect(ics.text).not.toContain('Alice');
     const pdf = await request(app).get('/api/reports/export/pdf').query(q).set(auth()).buffer(true);

@@ -51,8 +51,34 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   return data as T;
 }
 
-/** URL for a file download (CSV/ICS/PDF). The token goes in the query because it's a plain link. */
-export function downloadUrl(path: string, params: Record<string, string>) {
-  const q = new URLSearchParams({ ...params, token: tokenStore.get() ?? '' });
-  return `/api${path}?${q}`;
+/**
+ * Download a file (CSV/ICS/PDF) from the API.
+ *
+ * The sign-in token goes in the Authorization header, like every other API call,
+ * never in the URL: URLs end up in browser history and server logs, where a token
+ * could be copied and reused. So instead of a plain link we fetch the file ourselves,
+ * then hand it to the browser to save.
+ */
+export async function downloadFile(path: string, params: Record<string, string>) {
+  const headers: Record<string, string> = {};
+  const token = tokenStore.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`/api${path}?${new URLSearchParams(params)}`, { headers });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && token) onUnauthorized(data.error ?? 'Please sign in again');
+    throw new ApiError(res.status, data.error ?? res.statusText, data);
+  }
+  const blob = await res.blob();
+  // The server names the file in its Content-Disposition header, e.g. attachment; filename="schedule.pdf".
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'download';
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Give the browser a moment to start the save before freeing the file from memory.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
