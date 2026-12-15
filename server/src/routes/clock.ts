@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Prisma, TimePunch } from '@prisma/client';
+import { DateTime } from 'luxon';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
+import { addAlert } from '../notify';
 
 /**
  * Clocking in and out from the worker app (Stratos Workforce).
@@ -291,6 +293,8 @@ async function sessionsIn(orgId: string, from: Date, to: Date, workerId?: string
         lateMinutes: shift ? minutes(s.clockInAt.getTime() - shift.startUtc.getTime()) : null,
         leftEarlyMinutes: shift && s.clockOutAt ? minutes(shift.endUtc.getTime() - s.clockOutAt.getTime()) : null,
         punches: s.punches.map(punchView),
+        /** Set when an admin last fixed this session. */
+        edit: s.punches[0].editedAt ? { at: s.punches[0].editedAt, by: s.punches[0].editedByName ?? 'An admin', reason: s.punches[0].editReason ?? '' } : null,
       };
     })
     .sort((a, b) => b.clockInAt.getTime() - a.clockInAt.getTime());
@@ -304,5 +308,224 @@ punchesRouter.get(
   ah(async (req, res) => {
     const q = rangeQuery.and(z.object({ workerId: z.string().optional() })).parse(req.query);
     res.json({ sessions: await sessionsIn(req.user!.organizationId, q.from, q.to, q.workerId) });
+  }),
+);
+
+
+// ---------- admins fix punches: /api/punches/sessions ----------
+
+/** A session as an admin enters it: clock-in, optional clock-out, and its breaks. */
+export interface Timeline {
+  clockInAt: Date;
+  clockOutAt: Date | null;
+  breaks: { startAt: Date; endAt: Date | null }[];
+}
+
+/** Clock-ins can't run longer than this (a fix that long is almost certainly a typo). */
+export const MAX_SESSION_MS = 24 * 60 * 60_000;
+/** Allow a minute of clock drift between the admin's browser and the server. */
+const FUTURE_SLACK_MS = 60_000;
+
+/**
+ * Why a timeline doesn't make sense, or null if it does: clock-out after clock-in, nothing in
+ * the future, no longer than 24 hours, and breaks in order, inside the session, not overlapping.
+ * Only the last break of a session that's still open may be left running.
+ */
+export function timelineProblem(t: Timeline, now: Date): string | null {
+  const future = now.getTime() + FUTURE_SLACK_MS;
+  if (t.clockInAt.getTime() > future) return 'The clock-in can’t be in the future.';
+  if (t.clockOutAt) {
+    if (t.clockOutAt <= t.clockInAt) return 'The clock-out must be after the clock-in.';
+    if (t.clockOutAt.getTime() > future) return 'The clock-out can’t be in the future.';
+  }
+  const end = t.clockOutAt ?? now;
+  if (end.getTime() - t.clockInAt.getTime() > MAX_SESSION_MS) return 'A clock-in can’t last more than 24 hours. Check the dates.';
+  const breaks = [...t.breaks].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  for (let i = 0; i < breaks.length; i++) {
+    const b = breaks[i];
+    if (b.startAt < t.clockInAt || b.startAt >= end) return 'Each break must start after the clock-in and before the clock-out.';
+    if (b.endAt == null) {
+      if (t.clockOutAt || i !== breaks.length - 1) return 'Every break needs an end time (only a break still running now can be left open).';
+      continue;
+    }
+    if (b.endAt <= b.startAt) return 'Each break must end after it starts.';
+    if (b.endAt > end) return 'Each break must end by the clock-out.';
+    const next = breaks[i + 1];
+    if (next && next.startAt < b.endAt) return 'Breaks can’t overlap.';
+  }
+  return null;
+}
+
+const timelineBody = z.object({
+  clockInAt: z.coerce.date(),
+  clockOutAt: z.coerce.date().nullable(),
+  breaks: z.array(z.object({ startAt: z.coerce.date(), endAt: z.coerce.date().nullable() })).max(20).default([]),
+  reason: z.string().trim().min(3, 'Say why (at least 3 characters)').max(500),
+});
+
+/** What the audit log and alerts show for a timeline. */
+const timelineView = (t: Timeline) => ({
+  clockInAt: t.clockInAt.toISOString(),
+  clockOutAt: t.clockOutAt?.toISOString() ?? null,
+  breaks: t.breaks.map((b) => ({ startAt: b.startAt.toISOString(), endAt: b.endAt?.toISOString() ?? null })),
+});
+
+/** Load one session by its clock-in punch id (this business only). */
+async function sessionById(db: Prisma.TransactionClient, orgId: string, id: string) {
+  const clockIn = await db.timePunch.findFirst({ where: { id, organizationId: orgId, type: 'CLOCK_IN' } });
+  if (!clockIn) throw new HttpError(404, 'Clock-in not found');
+  const nextIn = await db.timePunch.findFirst({
+    where: { workerId: clockIn.workerId, type: 'CLOCK_IN', id: { not: clockIn.id }, atUtc: { gte: clockIn.atUtc } },
+    orderBy: [{ atUtc: 'asc' }, { createdAt: 'asc' }],
+  });
+  const punches = await db.timePunch.findMany({
+    where: { workerId: clockIn.workerId, atUtc: { gte: clockIn.atUtc, ...(nextIn ? { lt: nextIn.atUtc } : {}) } },
+    orderBy: [{ atUtc: 'asc' }, { createdAt: 'asc' }],
+  });
+  // Start from this clock-in, in case another punch shares its exact time.
+  const fromHere = punches.slice(punches.findIndex((p) => p.id === clockIn.id));
+  const session = toSessions(fromHere, new Date())[0];
+  return { clockIn, session };
+}
+
+/** A fixed session can't overlap the worker's other clock-ins, and only their latest one may stay open. */
+async function checkAgainstOthers(db: Prisma.TransactionClient, workerId: string, t: Timeline, skipIds: string[], now: Date) {
+  const DAY = 86_400_000;
+  const end = t.clockOutAt ?? now;
+  const punches = await db.timePunch.findMany({
+    where: { workerId, id: { notIn: skipIds }, atUtc: { gte: new Date(t.clockInAt.getTime() - 2 * DAY), lt: new Date(end.getTime() + 2 * DAY) } },
+    orderBy: [{ atUtc: 'asc' }, { createdAt: 'asc' }],
+  });
+  for (const other of toSessions(punches, now)) {
+    const otherEnd = other.clockOutAt ?? now;
+    if (other.clockInAt < end && otherEnd > t.clockInAt) {
+      throw new HttpError(409, `That overlaps another clock-in (${other.clockInAt.toISOString()}). Fix or remove that one first.`, { code: 'OVERLAP' });
+    }
+  }
+  if (!t.clockOutAt) {
+    const later = await db.timePunch.count({ where: { workerId, type: 'CLOCK_IN', id: { notIn: skipIds }, atUtc: { gt: t.clockInAt } } });
+    if (later > 0) throw new HttpError(409, 'Only the worker’s latest clock-in can be left without a clock-out.', { code: 'OPEN_NOT_LATEST' });
+  }
+}
+
+/** Write a session's breaks and clock-out after its clock-in punch. */
+async function writeRest(db: Prisma.TransactionClient, base: { organizationId: string; workerId: string; assignmentId: string | null }, t: Timeline) {
+  const rows: { type: PunchType; atUtc: Date }[] = [];
+  for (const b of [...t.breaks].sort((a, c) => a.startAt.getTime() - c.startAt.getTime())) {
+    rows.push({ type: 'BREAK_START', atUtc: b.startAt });
+    if (b.endAt) rows.push({ type: 'BREAK_END', atUtc: b.endAt });
+  }
+  if (t.clockOutAt) rows.push({ type: 'CLOCK_OUT', atUtc: t.clockOutAt });
+  for (const r of rows) await db.timePunch.create({ data: { ...base, ...r, source: 'ADMIN' } });
+}
+
+const lockWorker = (db: Prisma.TransactionClient, workerId: string) => db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'punch:' + workerId}))`;
+
+/** "Mon Dec 14" in the business's zone, for alert text. */
+const dayLabel = (d: Date, tz: string) => DateTime.fromJSDate(d).setZone(tz).toFormat('ccc LLL d');
+
+function checkTimeline(t: Timeline, now: Date) {
+  const problem = timelineProblem(t, now);
+  if (problem) throw new HttpError(400, problem, { code: 'BAD_TIMELINE' });
+}
+
+/** Add a clock-in the worker missed entirely (e.g. their phone was dead). */
+punchesRouter.post(
+  '/sessions',
+  ah(async (req, res) => {
+    const me = req.user!;
+    const body = timelineBody.and(z.object({ workerId: z.string() })).parse(req.body);
+    const worker = await prisma.worker.findFirst({ where: { id: body.workerId, organizationId: me.organizationId } });
+    if (!worker) throw new HttpError(404, 'Worker not found');
+    const now = new Date();
+    checkTimeline(body, now);
+
+    const clockIn = await prisma.$transaction(async (db) => {
+      await lockWorker(db, worker.id);
+      await checkAgainstOthers(db, worker.id, body, [], now);
+      const assignmentId = (await matchAssignment(db, me.organizationId, worker.id, body.clockInAt))?.id ?? null;
+      const base = { organizationId: me.organizationId, workerId: worker.id, assignmentId };
+      const created = await db.timePunch.create({
+        data: { ...base, type: 'CLOCK_IN', atUtc: body.clockInAt, source: 'ADMIN', editedAt: now, editedByName: me.name, editReason: body.reason },
+      });
+      await writeRest(db, base, body);
+      return created;
+    });
+
+    await audit(me, 'punch.session.add', 'TimePunch', clockIn.id, `Added a clock-in for ${worker.name} (${dayLabel(body.clockInAt, me.tz)}): ${body.reason}`, undefined, timelineView(body));
+    await addAlert(me, worker.id, {
+      kind: 'PUNCH_ADDED',
+      title: 'A clock-in was added for you',
+      body: `${me.name} added a clock-in on ${dayLabel(body.clockInAt, me.tz)}. Reason: ${body.reason}`,
+      punchId: clockIn.id,
+    });
+    res.status(201).json({ id: clockIn.id });
+  }),
+);
+
+/** Fix a session: its clock-in, clock-out (e.g. a forgotten one) and breaks. */
+punchesRouter.put(
+  '/sessions/:id',
+  ah(async (req, res) => {
+    const me = req.user!;
+    const body = timelineBody.parse(req.body);
+    const now = new Date();
+    checkTimeline(body, now);
+
+    const { clockIn, before } = await prisma.$transaction(async (db) => {
+      const first = await sessionById(db, me.organizationId, req.params.id);
+      await lockWorker(db, first.clockIn.workerId);
+      // Read again under the lock, so a clock-out tapped meanwhile isn't lost.
+      const { clockIn, session } = await sessionById(db, me.organizationId, req.params.id);
+      const ids = session.punches.map((p) => p.id);
+      await checkAgainstOthers(db, clockIn.workerId, body, ids, now);
+      const before: Timeline = {
+        clockInAt: session.clockInAt,
+        clockOutAt: session.clockOutAt,
+        breaks: session.breaks.map((b) => ({ startAt: b.start, endAt: b.end })),
+      };
+      await db.timePunch.deleteMany({ where: { id: { in: ids.filter((id) => id !== clockIn.id) } } });
+      await db.timePunch.update({
+        where: { id: clockIn.id },
+        data: { atUtc: body.clockInAt, editedAt: now, editedByName: me.name, editReason: body.reason },
+      });
+      await writeRest(db, { organizationId: me.organizationId, workerId: clockIn.workerId, assignmentId: clockIn.assignmentId }, body);
+      return { clockIn, before };
+    });
+
+    const worker = await prisma.worker.findUnique({ where: { id: clockIn.workerId }, select: { name: true } });
+    await audit(me, 'punch.session.fix', 'TimePunch', clockIn.id, `Fixed ${worker?.name ?? 'a worker'}’s clock-in (${dayLabel(before.clockInAt, me.tz)}): ${body.reason}`, timelineView(before), timelineView(body));
+    await addAlert(me, clockIn.workerId, {
+      kind: 'PUNCH_FIXED',
+      title: 'Your clock-in was fixed',
+      body: `${me.name} fixed your clock-in on ${dayLabel(body.clockInAt, me.tz)}. Reason: ${body.reason}`,
+      punchId: clockIn.id,
+    });
+    res.json({ id: clockIn.id });
+  }),
+);
+
+/** Remove a session entered by mistake. The reason is kept in the audit log. */
+punchesRouter.delete(
+  '/sessions/:id',
+  ah(async (req, res) => {
+    const me = req.user!;
+    const { reason } = timelineBody.pick({ reason: true }).parse(req.body ?? {});
+    const { clockIn, before } = await prisma.$transaction(async (db) => {
+      const first = await sessionById(db, me.organizationId, req.params.id);
+      await lockWorker(db, first.clockIn.workerId);
+      const { clockIn, session } = await sessionById(db, me.organizationId, req.params.id);
+      await db.timePunch.deleteMany({ where: { id: { in: session.punches.map((p) => p.id) } } });
+      const before: Timeline = { clockInAt: session.clockInAt, clockOutAt: session.clockOutAt, breaks: session.breaks.map((b) => ({ startAt: b.start, endAt: b.end })) };
+      return { clockIn, before };
+    });
+    const worker = await prisma.worker.findUnique({ where: { id: clockIn.workerId }, select: { name: true } });
+    await audit(me, 'punch.session.remove', 'TimePunch', clockIn.id, `Removed ${worker?.name ?? 'a worker'}’s clock-in (${dayLabel(before.clockInAt, me.tz)}): ${reason}`, timelineView(before), undefined);
+    await addAlert(me, clockIn.workerId, {
+      kind: 'PUNCH_REMOVED',
+      title: 'A clock-in was removed',
+      body: `${me.name} removed your clock-in on ${dayLabel(before.clockInAt, me.tz)}. Reason: ${reason}`,
+    });
+    res.json({ removed: true });
   }),
 );

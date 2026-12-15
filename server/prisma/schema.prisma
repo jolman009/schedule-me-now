@@ -306,8 +306,12 @@ model TimePunch {
   assignment     Assignment?  @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
   type           String // CLOCK_IN | BREAK_START | BREAK_END | CLOCK_OUT
   atUtc          DateTime
-  /// Where the punch came from, e.g. WORKER_APP.
+  /// Where the punch came from: WORKER_APP, or ADMIN when an admin added or fixed it.
   source         String       @default("WORKER_APP")
+  /// Set on a session's clock-in punch when an admin last fixed that session (the audit log keeps every fix).
+  editedAt       DateTime?
+  editedByName   String?
+  editReason     String?
   createdAt      DateTime     @default(now())
 
   @@index([organizationId, atUtc])
@@ -361,11 +365,14 @@ model Alert {
   worker         Worker       @relation(fields: [workerId], references: [id], onDelete: Cascade)
   /// ASSIGNED | CHANGED | OPEN | CALLOUT | UNASSIGNED | TIME_OFF_APPROVED | TIME_OFF_DENIED
   /// | PICKUP_APPROVED | PICKUP_DENIED | SWAP_REQUEST | SWAP_DECLINED | SWAP_APPROVED | SWAP_DENIED | SWAP_CANCELLED
+  /// | PUNCH_FIXED | PUNCH_ADDED | PUNCH_REMOVED
   kind           String
   title          String
   body           String
   shiftId        String?
   timeOffId      String?
+  /// Set on punch-fix alerts: the clock-in punch (session) that was fixed.
+  punchId        String?
   readAt         DateTime?
   createdAt      DateTime     @default(now())
 

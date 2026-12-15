@@ -47,6 +47,7 @@ Schedule Me Now already covers copying a week (generate from templates), open sh
 
 ## Done
 
+- **Fix clock punches (Dec 2026).** On **Time punches**, admins can fix a clock-in (times, breaks, a forgotten clock-out), add one a worker missed, or remove one entered by mistake. Each change needs a reason: the worker gets an alert with it and sees "Fixed by" on that clock-in, and the Activity log keeps the before and after. Workers who look like they forgot to clock out are flagged.
 - **Worker app: time off, alerts and profile (Dec 2026).** Workers request time off in the Stratos Workforce app; admins approve or deny it on the new **Time off** page, which lists any shifts the worker already has on those days. Only approved time off blocks scheduling. Shift changes and time-off decisions land in the worker's in-app alerts. Workers can update their phone number and turn alert badges off.
 - **Worker app: clock in and out (Dec 2026).** Punches from the Stratos Workforce app, shown on the **Time punches** page.
 - **Week start and shift delete (Dec 2026).** Each business picks the day its week starts on (Sunday by default for new sign-ups); a visible Delete shift button in the shift dialog.

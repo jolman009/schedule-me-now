@@ -21,6 +21,7 @@ const alertView = (a: Alert) => ({
   body: a.body,
   shiftId: a.shiftId,
   timeOffId: a.timeOffId,
+  punchId: a.punchId,
   read: !!a.readAt,
   createdAt: a.createdAt,
 });

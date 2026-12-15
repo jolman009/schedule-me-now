@@ -66,7 +66,10 @@ export type AlertKind =
   | 'SWAP_DECLINED'
   | 'SWAP_ACCEPTED'
   | 'SWAP_DENIED'
-  | 'SWAP_CANCELLED';
+  | 'SWAP_CANCELLED'
+  | 'PUNCH_FIXED'
+  | 'PUNCH_ADDED'
+  | 'PUNCH_REMOVED';
 
 /**
  * Put a message in a worker's in-app inbox (the worker app's Alerts screen). If the worker
@@ -75,7 +78,7 @@ export type AlertKind =
 export async function addAlert(
   org: Pick<Org, 'organizationId'>,
   workerId: string,
-  alert: { kind: AlertKind; title: string; body: string; shiftId?: string; timeOffId?: string },
+  alert: { kind: AlertKind; title: string; body: string; shiftId?: string; timeOffId?: string; punchId?: string },
 ) {
   const worker = await prisma.worker.findFirst({
     where: { id: workerId, organizationId: org.organizationId },

@@ -7,7 +7,7 @@ import request from 'supertest';
 import type { TimePunch } from '@prisma/client';
 import { createApp } from '../src/app';
 import { prisma } from '../src/infra';
-import { toSessions } from '../src/routes/clock';
+import { timelineProblem, toSessions } from '../src/routes/clock';
 import { demoToken, fakeAdmin, tokenFor } from './auth-helpers';
 
 const app = createApp();
@@ -177,6 +177,9 @@ describe('session totals', () => {
     type,
     atUtc: new Date(Date.UTC(2026, 0, 1, 8, minute)),
     source: 'WORKER_APP',
+    editedAt: null,
+    editedByName: null,
+    editReason: null,
     createdAt: new Date(),
   });
 
@@ -201,5 +204,103 @@ describe('session totals', () => {
       { start: at(50), end: at(55) },
     ]);
     expect(open.breaks).toEqual([{ start: at(110), end: null }]);
+  });
+});
+
+
+describe('admins fix punches', () => {
+  const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * HOUR).toISOString();
+  let sessionId = '';
+
+  it('adds a missed clock-in with breaks, alerts the worker and logs it', async () => {
+    const res = await request(app)
+      .post('/api/punches/sessions')
+      .set(as(owner))
+      .send({ workerId: ids.worker, clockInAt: at(30), clockOutAt: at(22), breaks: [{ startAt: at(26), endAt: at(25.5) }], reason: 'Phone was dead' });
+    expect(res.status).toBe(201);
+    sessionId = res.body.id;
+
+    const punches = await prisma.timePunch.findMany({ where: { workerId: ids.worker, atUtc: { lt: new Date(Date.now() - 20 * HOUR) } }, orderBy: { atUtc: 'asc' } });
+    expect(punches.map((p) => p.type)).toEqual(['CLOCK_IN', 'BREAK_START', 'BREAK_END', 'CLOCK_OUT']);
+    expect(punches.every((p) => p.source === 'ADMIN')).toBe(true);
+    expect(punches[0]).toMatchObject({ editedByName: 'Olive Owner', editReason: 'Phone was dead' });
+
+    const alert = await prisma.alert.findFirstOrThrow({ where: { workerId: ids.worker, kind: 'PUNCH_ADDED' } });
+    expect(alert.punchId).toBe(sessionId);
+    expect(alert.body).toContain('Phone was dead');
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { organizationId: orgId, action: 'punch.session.add' } });
+    expect(log.entityId).toBe(sessionId);
+  });
+
+  it('fixes a session: new clock-out, breaks replaced, and the edit shows in history', async () => {
+    const res = await request(app)
+      .put(`/api/punches/sessions/${sessionId}`)
+      .set(as(owner))
+      .send({ clockInAt: at(30), clockOutAt: at(21), breaks: [], reason: 'Stayed late to close' });
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(sessionId); // the session keeps its id, so links to it still work
+
+    const range = { from: at(32), to: at(20) };
+    const hist = await request(app).get('/api/me/clock/history').query(range).set(as(worker));
+    const [s] = hist.body.sessions;
+    expect(s.id).toBe(sessionId);
+    expect(s.breaks).toEqual([]);
+    expect(s.workedMinutes).toBe(9 * 60);
+    expect(s.edit).toMatchObject({ by: 'Olive Owner', reason: 'Stayed late to close' });
+
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { organizationId: orgId, action: 'punch.session.fix' } });
+    expect(JSON.parse(log.before!).breaks).toHaveLength(1);
+    expect(JSON.parse(log.after!).breaks).toHaveLength(0);
+    expect(await prisma.alert.count({ where: { workerId: ids.worker, kind: 'PUNCH_FIXED', punchId: sessionId } })).toBe(1);
+  });
+
+  it('refuses a fix that makes no sense, overlaps another clock-in, or has no reason', async () => {
+    const put = (body: object) => request(app).put(`/api/punches/sessions/${sessionId}`).set(as(owner)).send(body);
+    const bad = await put({ clockInAt: at(30), clockOutAt: at(31), breaks: [], reason: 'oops' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('BAD_TIMELINE');
+    expect((await put({ clockInAt: at(30), clockOutAt: at(21), breaks: [], reason: '' })).status).toBe(400);
+    // Runs into the clock-in from the first test (a few seconds ago).
+    const overlap = await put({ clockInAt: at(20), clockOutAt: new Date().toISOString(), breaks: [], reason: 'Wrong day' });
+    expect(overlap.status).toBe(409);
+    expect(overlap.body.code).toBe('OVERLAP');
+    // Leaving it open isn't allowed: there's a later clock-in.
+    const open = await put({ clockInAt: at(20), clockOutAt: null, breaks: [], reason: 'Unsure' });
+    expect(open.status).toBe(409);
+  });
+
+  it('is admins only, and only for your own business', async () => {
+    const body = { clockInAt: at(30), clockOutAt: at(21), breaks: [], reason: 'Trying' };
+    expect((await request(app).put(`/api/punches/sessions/${sessionId}`).set(as(worker)).send(body)).status).toBe(403);
+    const demo = await demoToken('supervisor');
+    expect((await request(app).put(`/api/punches/sessions/${sessionId}`).set(as(demo)).send(body)).status).toBe(404);
+    expect((await request(app).post('/api/punches/sessions').set(as(demo)).send({ ...body, workerId: ids.worker })).status).toBe(404);
+  });
+
+  it('removes a session with a reason, and tells the worker', async () => {
+    expect((await request(app).delete(`/api/punches/sessions/${sessionId}`).set(as(owner)).send({})).status).toBe(400);
+    const res = await request(app).delete(`/api/punches/sessions/${sessionId}`).set(as(owner)).send({ reason: 'Entered twice' });
+    expect(res.status).toBe(200);
+    expect(await prisma.timePunch.count({ where: { workerId: ids.worker, atUtc: { lt: new Date(Date.now() - 20 * HOUR) } } })).toBe(0);
+    expect(await prisma.alert.count({ where: { workerId: ids.worker, kind: 'PUNCH_REMOVED' } })).toBe(1);
+    expect((await request(app).delete(`/api/punches/sessions/${sessionId}`).set(as(owner)).send({ reason: 'Again' })).status).toBe(404);
+  });
+});
+
+describe('timeline checks', () => {
+  const now = new Date('2026-12-15T18:00:00Z');
+  const t = (h: number) => new Date(now.getTime() - h * HOUR);
+  it('accepts a normal day and a still-running session', () => {
+    expect(timelineProblem({ clockInAt: t(9), clockOutAt: t(1), breaks: [{ startAt: t(5), endAt: t(4.5) }] }, now)).toBeNull();
+    expect(timelineProblem({ clockInAt: t(2), clockOutAt: null, breaks: [{ startAt: t(0.2), endAt: null }] }, now)).toBeNull();
+  });
+  it('catches the usual mistakes', () => {
+    expect(timelineProblem({ clockInAt: t(-1), clockOutAt: null, breaks: [] }, now)).toMatch(/future/);
+    expect(timelineProblem({ clockInAt: t(2), clockOutAt: t(3), breaks: [] }, now)).toMatch(/after the clock-in/);
+    expect(timelineProblem({ clockInAt: t(30), clockOutAt: t(1), breaks: [] }, now)).toMatch(/24 hours/);
+    expect(timelineProblem({ clockInAt: t(9), clockOutAt: t(1), breaks: [{ startAt: t(10), endAt: t(8) }] }, now)).toMatch(/after the clock-in/);
+    expect(timelineProblem({ clockInAt: t(9), clockOutAt: t(1), breaks: [{ startAt: t(5), endAt: null }] }, now)).toMatch(/needs an end/);
+    expect(timelineProblem({ clockInAt: t(9), clockOutAt: t(1), breaks: [{ startAt: t(5), endAt: t(3) }, { startAt: t(4), endAt: t(2) }] }, now)).toMatch(/overlap/);
+    expect(timelineProblem({ clockInAt: t(9), clockOutAt: t(1), breaks: [{ startAt: t(5), endAt: t(5) }] }, now)).toMatch(/end after it starts/);
   });
 });
