@@ -153,14 +153,21 @@ describe('time-off requests', () => {
     expect(alerts.body.alerts[0].body).toContain('Enjoy!');
 
     const mine = await request(app).get('/api/me/time-off').set(as(worker));
-    expect(mine.body.requests[0]).toMatchObject({ status: 'APPROVED', decidedBy: 'Opal Owner', decisionNote: 'Enjoy!' });
+    expect(mine.body.requests[0]).toMatchObject({ status: 'APPROVED', decidedBy: 'Opal Owner', decisionNote: 'Enjoy!', cancelledAt: null });
+    expect(mine.body.requests[0].decidedAt).toBeTruthy();
+    // Approving doesn't take the worker off their shift, so the app shows it with the request.
+    expect(mine.body.requests[0].shifts.map((s: { id: string }) => s.id)).toEqual([ids.shift]);
   });
 
   it('a worker can cancel approved time off that has not started, and admins hear about it', async () => {
     const res = await request(app).post(`/api/me/time-off/${ids.request}/cancel`).set(as(worker));
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('CANCELLED');
+    expect(res.body.cancelledAt).toBeTruthy();
     expect((await request(app).post(`/api/me/time-off/${ids.request}/cancel`).set(as(worker))).status).toBe(409);
+    // Cancelled time off no longer lists the shifts during it.
+    const mine = await request(app).get('/api/me/time-off').set(as(worker));
+    expect(mine.body.requests.find((r: { id: string }) => r.id === ids.request).shifts).toEqual([]);
     const emails = await prisma.notification.findMany({ where: { organizationId: orgId, kind: 'TIME_OFF', subject: { startsWith: 'Time off cancelled' } } });
     expect(emails.length).toBeGreaterThan(0);
   });

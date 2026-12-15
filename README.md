@@ -139,7 +139,7 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `GET /me/shifts?from&to` | Worker's own shifts, read-only (any role) |
 | `GET/POST /me/clock`, `GET /me/clock/history?from&to` | Worker clock in/out and breaks, for the Stratos Workforce app (workers) |
 | `GET /punches?from&to` | Clock-in sessions with their shift and how late or early they were |
-| `GET/POST /me/time-off`, `POST /me/time-off/:id/cancel` | Worker's own time off and requests (pending until an admin decides) |
+| `GET/POST /me/time-off`, `POST /me/time-off/:id/cancel` | Worker's own time off and requests (pending until an admin decides), with when it was decided or cancelled and the worker's shifts during it |
 | `GET /me/alerts`, `POST /me/alerts/:id/read`, `POST /me/alerts/read-all` | Worker's in-app alerts: shift changes and time-off decisions |
 | `GET/PATCH /me/profile` | Worker's own profile; they can change their phone and the alerts switch |
 | `GET /me/open-shifts` | Shifts in the next two weeks that still need people, for a worker to pick up |
