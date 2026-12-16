@@ -317,3 +317,24 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 .history li { line-height: 1.4; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 8px 0 12px; }
 .filters label { display: grid; gap: 2px; font-size: 0.85rem; }
+
+/* Schedule: People view (one row per worker, one column per day) */
+.people-grid { min-width: 900px; table-layout: fixed; }
+.people-grid th:first-child { width: 150px; text-align: left; }
+.people-grid th:last-child, .people-grid td.people-hours { width: 120px; }
+.people-grid td { vertical-align: top; padding: 4px; }
+.people-grid th.today { text-decoration: underline; }
+.people-grid .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.people-grid td.time-off { background: var(--surface-2); }
+.people-grid tr.unscheduled th { color: var(--muted); }
+.people-grid tr.open-row { background: var(--warn-bg); }
+.people-shift {
+  display: grid; gap: 1px; width: 100%; margin: 2px 0; padding: 4px 6px; min-height: 0; text-align: left;
+  font-size: 0.8rem; font-weight: 400; line-height: 1.25; border-radius: 6px;
+  background: var(--surface); color: inherit; border: 1px solid var(--border);
+}
+.people-shift-name { font-weight: 700; }
+.people-shift.called-out { text-decoration: line-through; opacity: 0.75; }
+.people-shift.problem { border: 2px solid var(--danger); background: var(--danger-bg); color: var(--danger); }
+.people-shift.open { border: 2px dashed var(--warn); color: var(--warn); background: transparent; }
+.people-flag { font-size: 0.75rem; font-weight: 700; }

@@ -8,3 +8,4 @@ export * from './display';
 export * from './hours';
 export * from './pay';
 export * from './attention';
+export * from './people';
