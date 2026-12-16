@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api } from '../api';
 import { fmt, fmtTime } from '../time';
+import { HistoryButton } from '../components/History';
 
 type Status = 'PENDING' | 'APPROVED' | 'DENIED' | 'CANCELLED';
 
@@ -65,6 +66,7 @@ export function TimeOffPage() {
       await api(`/time-off/${r.id}/${decision}`, { method: 'POST', json: { note: notes[r.id] ?? '' } });
       await qc.invalidateQueries({ queryKey: ['time-off'] });
       void qc.invalidateQueries({ queryKey: ['attention'] });
+      void qc.invalidateQueries({ queryKey: ['audit'] });
       // Approved time off changes who can be put on a shift.
       if (decision === 'approve') void qc.invalidateQueries({ queryKey: ['workers'] });
     } catch (e) {
@@ -117,6 +119,7 @@ export function TimeOffPage() {
             </label>
             <button disabled={busy === r.id} onClick={() => void decide(r, 'approve')}>Approve</button>
             <button className="secondary" disabled={busy === r.id} onClick={() => void decide(r, 'deny')}>Deny</button>
+            <HistoryButton entityType="TimeOff" entityId={r.id} label={`${r.worker.name}’s time off`} />
           </div>
         </div>
       ))}
@@ -127,7 +130,7 @@ export function TimeOffPage() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Worker</th><th>Type</th><th>Dates</th><th>Status</th><th>Decided</th></tr>
+                <tr><th>Worker</th><th>Type</th><th>Dates</th><th>Status</th><th>Decided</th><th><span className="sr-only">History</span></th></tr>
               </thead>
               <tbody>
                 {decided.map((r) => (
@@ -146,6 +149,7 @@ export function TimeOffPage() {
                         </>
                       )}
                     </td>
+                    <td><HistoryButton entityType="TimeOff" entityId={r.id} label={`${r.worker.name}’s time off`} /></td>
                   </tr>
                 ))}
               </tbody>

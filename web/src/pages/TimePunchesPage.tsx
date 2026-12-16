@@ -5,6 +5,7 @@ import { DateTime } from 'luxon';
 import { looksForgotten } from '@shift/core';
 import { api } from '../api';
 import { PunchFixDialog, type FixableSession } from '../components/PunchFixDialog';
+import { HistoryButton } from '../components/History';
 import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtTime, getTz, hours, weekStartOf } from '../time';
 
 /** One clock-in → clock-out from the worker app, as GET /api/punches returns it. */
@@ -125,7 +126,8 @@ export function TimePunchesPage() {
                       <button className="secondary small" onClick={() => setFixing({ session: s })} aria-label={`Fix ${s.worker.name}’s clock-in on ${fmt(s.clockInAt)}`}>
                         Fix
                       </button>
-                    )}
+                    )}{' '}
+                    <HistoryButton entityType="TimePunch" entityId={s.id} label={`${s.worker.name}’s clock-in on ${fmt(s.clockInAt)}`} />
                   </td>
                 </tr>
               ))}

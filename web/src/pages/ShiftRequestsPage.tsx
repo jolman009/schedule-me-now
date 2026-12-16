@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { fmt, fmtRange } from '../time';
+import { HistoryButton } from '../components/History';
 
 type Status = 'WAITING_FOR_COWORKER' | 'PENDING' | 'APPROVED' | 'DENIED' | 'DECLINED' | 'CANCELLED';
 
@@ -90,6 +91,7 @@ export function ShiftRequestsPage() {
       await api(`/shift-requests/${r.id}/${decision}`, { method: 'POST', json: { note: notes[r.id] ?? '' } });
       await qc.invalidateQueries({ queryKey: ['shift-requests'] });
       void qc.invalidateQueries({ queryKey: ['attention'] });
+      void qc.invalidateQueries({ queryKey: ['audit'] });
       // An approval changes who works which shift.
       if (decision === 'approve') {
         void qc.invalidateQueries({ queryKey: ['shifts'] });
@@ -143,6 +145,7 @@ export function ShiftRequestsPage() {
             </label>
             <button disabled={busy === r.id} onClick={() => void decide(r, 'approve')}>Approve</button>
             <button className="secondary" disabled={busy === r.id} onClick={() => void decide(r, 'deny')}>Deny</button>
+            <HistoryButton entityType="ShiftRequest" entityId={r.id} label={`${r.requester.name}’s ${r.type === 'PICKUP' ? 'pickup' : 'swap'} request`} />
           </div>
         </div>
       ))}
@@ -153,7 +156,8 @@ export function ShiftRequestsPage() {
           <ul>
             {waiting.map((r) => (
               <li key={r.id}>
-                <strong>{r.requester.name}</strong> {describe(r)} <span className="muted">(asked {fmt(r.createdAt)})</span>
+                <strong>{r.requester.name}</strong> {describe(r)} <span className="muted">(asked {fmt(r.createdAt)})</span>{' '}
+                <HistoryButton entityType="ShiftRequest" entityId={r.id} label={`${r.requester.name}’s swap request`} />
               </li>
             ))}
           </ul>
@@ -166,7 +170,7 @@ export function ShiftRequestsPage() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Worker</th><th>Request</th><th>Status</th><th>Decided</th></tr>
+                <tr><th>Worker</th><th>Request</th><th>Status</th><th>Decided</th><th><span className="sr-only">History</span></th></tr>
               </thead>
               <tbody>
                 {done.map((r) => (
@@ -178,6 +182,7 @@ export function ShiftRequestsPage() {
                       {r.decidedBy ? `${r.decidedBy}, ${r.decidedAt ? fmt(r.decidedAt) : ''}` : <span className="muted">—</span>}
                       {r.decisionNote && <><br /><span className="muted">“{r.decisionNote}”</span></>}
                     </td>
+                    <td><HistoryButton entityType="ShiftRequest" entityId={r.id} label={`${r.requester.name}’s ${r.type === 'PICKUP' ? 'pickup' : 'swap'} request`} /></td>
                   </tr>
                 ))}
               </tbody>

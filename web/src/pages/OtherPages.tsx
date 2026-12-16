@@ -9,6 +9,7 @@ import type { RulesConfig, EarlyStartInfo, Holiday } from '../types';
 import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtRange, getTz, hours, scheduleWeekRange, weekStartOf } from '../time';
 import { WeekStartSelect } from '../components/WeekStartSelect';
 import { WorkerEarningsReport } from './EarningsReport';
+import { ActivityLog } from './ActivityLog';
 import { DownloadButton, errorText, useUi } from '../components/ui';
 
 // ---------- Reports ----------
@@ -81,12 +82,10 @@ export function ReportsPage() {
 }
 
 // ---------- Activity: audit log + stubbed notifications ----------
-interface AuditRow { id: string; userEmail: string; action: string; summary: string; createdAt: string }
 interface NoteRow { id: string; channel: string; recipient: string; subject: string; body: string; kind: string; status: string; createdAt: string }
 
 export function ActivityPage() {
   const [tab, setTab] = useState<'audit' | 'notifications'>('audit');
-  const audit = useQuery({ queryKey: ['audit'], queryFn: () => api<AuditRow[]>('/admin/audit'), enabled: tab === 'audit' });
   const notes = useQuery({ queryKey: ['notifications'], queryFn: () => api<NoteRow[]>('/admin/notifications'), enabled: tab === 'notifications' });
   return (
     <>
@@ -98,12 +97,7 @@ export function ActivityPage() {
         </div>
       </div>
       {tab === 'audit' ? (
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>When</th><th>Who</th><th>Action</th><th>What changed</th></tr></thead>
-            <tbody>{(audit.data ?? []).map((a) => <tr key={a.id}><td>{fmt(a.createdAt)}</td><td>{a.userEmail}</td><td><code>{a.action}</code></td><td>{a.summary}</td></tr>)}</tbody>
-          </table>
-        </div>
+        <ActivityLog />
       ) : (
         <>
           <p className="muted">Email/SMS are stubbed: messages are recorded here (and printed in the server console) instead of being sent.</p>
