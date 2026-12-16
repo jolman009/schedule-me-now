@@ -1,6 +1,7 @@
 import { fmtRange } from '@shift/core';
 import { config, prisma } from './infra';
 import type { Org } from './schedule';
+import { log } from './logging';
 
 /**
  * STUBBED notifications: every message is stored in the Notification table (per
@@ -37,7 +38,13 @@ async function deliver(
   await prisma.notification.create({
     data: { organizationId: org.organizationId, channel, recipient, subject, body, kind, shiftId },
   });
-  if (!config.notifyQuiet) console.log(`[notify:${channel}] → ${recipient}: ${subject} — ${body}`);
+  if (config.notifyQuiet) return;
+  if (process.env.NODE_ENV === 'production') {
+    // Live logs get ids only: the recipient and message can hold names and phone numbers.
+    log.info('notification saved', { orgId: org.organizationId, channel, kind, shiftId });
+  } else {
+    console.log(`[notify:${channel}] → ${recipient}: ${subject} — ${body}`);
+  }
 }
 
 export async function notifyWorker(org: Org, kind: NotificationKind, to: Recipient, shift: ShiftLike, extra = '') {

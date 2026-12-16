@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, errorHandler, prisma } from './infra';
+import { requestLogger } from './logging';
 import { authRouter, meRouter, publicConfigRouter } from './routes/auth';
 import { workersRouter } from './routes/workers';
 import { templatesRouter } from './routes/templates';
@@ -19,7 +20,9 @@ import { activityRouter } from './routes/activity';
 
 export function createApp() {
   const app = express();
-  app.use(cors({ origin: config.corsOrigin }));
+  app.use(requestLogger);
+  // exposedHeaders: lets the worker app (another site) read the request id too.
+  app.use(cors({ origin: config.corsOrigin, exposedHeaders: ['X-Request-Id'] }));
   app.use(express.json({ limit: '1mb' }));
 
   // Quick check by default. With ?db=1 it also checks the database answers (for uptime monitors).

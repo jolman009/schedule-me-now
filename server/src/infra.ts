@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 import { getAuthAdmin, verifyAccessToken, type AccessClaims } from './supabase';
+import { log } from './logging';
 
 export const config = {
   port: Number(process.env.PORT ?? 4000),
@@ -30,17 +31,37 @@ export const ah =
   (req, res, next) =>
     fn(req, res, next).catch(next);
 
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
+    // Expected (bad input, not allowed, not found): the request log line records the status
+    // and code. The message isn't logged: it can name people.
+    if (typeof err.body.code === 'string') res.locals.errorCode = err.body.code;
     res.status(err.status).json({ error: err.message, ...err.body });
     return;
   }
   if (err instanceof ZodError) {
+    res.locals.errorCode = 'INVALID_INPUT';
     res.status(400).json({ error: 'Invalid input', details: err.flatten() });
     return;
   }
-  console.error(err);
-  res.status(500).json({ error: 'Internal server error' });
+  // express.json() rejects malformed or oversized bodies with a status of its own.
+  const status = (err as { status?: unknown })?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    res.locals.errorCode = (err as { type?: string }).type ?? 'BAD_REQUEST';
+    res.status(status).json({ error: status === 413 ? 'That request is too large.' : 'That request couldn\u2019t be read.' });
+    return;
+  }
+  // Unexpected: log it once with its stack, and give the person a ref to quote.
+  const e = err instanceof Error ? err : new Error(String(err));
+  log.error('unhandled error', {
+    requestId: req.id,
+    method: req.method,
+    path: req.originalUrl.split('?')[0],
+    error: e.name,
+    message: e.message.slice(0, 500),
+    stack: e.stack?.split('\n').slice(0, 12).join('\n'),
+  });
+  res.status(500).json({ error: `Something went wrong (ref ${req.id}). Please try again.`, ref: req.id });
 }
 
 // ---------- auth ----------

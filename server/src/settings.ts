@@ -9,6 +9,7 @@
  * Every setting is described in docs/environment.md.
  */
 import { IANAZone } from 'luxon';
+import { LOG_LEVELS } from './logging';
 
 export interface SettingsReport {
   /** Problems that stop the server. */
@@ -146,6 +147,10 @@ export function checkSettings(env: Env = process.env): SettingsReport {
   const tz = get('SITE_TZ');
   if (tz && !IANAZone.isValidZone(tz)) {
     errors.push('SITE_TZ must be a time zone name such as America/Chicago.');
+  }
+  const logLevel = get('LOG_LEVEL');
+  if (logLevel && !(LOG_LEVELS as readonly string[]).includes(logLevel)) {
+    errors.push(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}.`);
   }
   const quiet = get('NOTIFY_QUIET');
   if (quiet && quiet !== 'true' && quiet !== 'false') {

@@ -40,6 +40,7 @@ setting's value.
 | `PORT` | No | No | ✓ | | | Port to listen on. Default 4000; the container sets 80 for Vercel. |
 | `SITE_TZ` | No | No | ✓ | optional | | Time zone offered to new businesses, e.g. `America/Chicago` (each business then picks its own). |
 | `NOTIFY_QUIET` | No | No | ✓ | | | `true` stops alerts being echoed to the console. Alerts are still saved. |
+| `LOG_LEVEL` | No | No | optional | optional | | How much the server logs: `debug`, `info` (default), `warn`, `error` or `silent`. Tests default to `silent`. |
 | `NODE_ENV` | No | No | | set by Dockerfile | | `production` turns on the stricter checks above. Tests set `test`. |
 
 ## Seed (local only)
@@ -77,3 +78,19 @@ throw-away Postgres; locally it defaults to `shifts_test` on your local Postgres
   `.env`), redeploy, then delete the old key in Supabase.
 - **Database password:** reset it in Supabase, then update `DATABASE_URL` and `DIRECT_URL` in
   both Vercel and GitHub.
+
+## Logs
+
+The server writes one JSON line per API call to Vercel's **Runtime Logs**
+(Vercel → schedule-me-now → Logs). Each line has `requestId`, `method`, `path` (no query
+string), `status`, `ms`, and for signed-in calls `orgId` and `userId`. Lines never hold
+emails, names, phone numbers, notes or tokens.
+
+- `info`: calls that worked. Quick health checks are only logged at `debug`.
+- `warn`: expected refusals (bad input, not allowed, not found), with a `code` when there is one.
+- `error`: server errors, plus one `unhandled error` line with the error's stack.
+
+**Finding a reported problem:** when something goes wrong, people see
+"Something went wrong (ref 3f9a2c7e81b0)" in either app. Search the Runtime Logs for that
+ref: it is the `requestId` on both the request line and the error line. Every response also
+carries it in the `X-Request-Id` header.
