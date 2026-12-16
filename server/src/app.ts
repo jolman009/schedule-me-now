@@ -3,7 +3,7 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { config, errorHandler } from './infra';
+import { config, errorHandler, prisma } from './infra';
 import { authRouter, meRouter, publicConfigRouter } from './routes/auth';
 import { workersRouter } from './routes/workers';
 import { templatesRouter } from './routes/templates';
@@ -22,7 +22,19 @@ export function createApp() {
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true, tz: config.defaultTz }));
+  // Quick check by default. With ?db=1 it also checks the database answers (for uptime monitors).
+  app.get('/api/health', async (req, res) => {
+    if (req.query.db !== '1') return res.json({ ok: true, tz: config.defaultTz });
+    try {
+      await Promise.race([
+        prisma.$queryRaw`SELECT 1`,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
+      ]);
+      res.json({ ok: true, tz: config.defaultTz, db: 'ok' });
+    } catch {
+      res.status(503).json({ ok: false, db: 'unreachable' });
+    }
+  });
   app.use('/api/public-config', publicConfigRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/me/clock', clockRouter);

@@ -1,0 +1,79 @@
+# Settings (environment variables)
+
+Every setting the app reads, what it does, and where it is set. No values are written here:
+several are secrets. Copy `server/.env.example` to `server/.env` for local development.
+
+When the server starts it checks these settings (`server/src/settings.ts`). If one is missing
+or malformed it stops and prints which one, for example:
+
+```
+The server can’t start: 1 setting needs fixing.
+  - APP_URL is missing. Links in invitation and password-reset emails point to it.
+```
+
+On Vercel that message is in the deployment's **Runtime Logs**. The check never prints a
+setting's value.
+
+## Where settings live
+
+| Place | Used for | Who reads it |
+| --- | --- | --- |
+| `server/.env` (git-ignored) | Local development | `npm run dev`, local tests, the seed |
+| Vercel → Project → Settings → Environment Variables (Production) | The live app | The running server |
+| GitHub → Repo → Settings → Secrets and variables → Actions (repository secrets) | Deploys | The "Test and deploy" workflow |
+
+## App settings
+
+"Required" means the server will not start without it. "Prod" means required only when
+`NODE_ENV=production` (always the case on Vercel, set by the Dockerfile).
+
+| Name | Required | Secret | Local | Vercel | GitHub | What it is |
+| --- | --- | --- | --- | --- | --- | --- |
+| `DATABASE_URL` | Yes | Yes | ✓ | ✓ | ✓ | Postgres connection the app uses. On Supabase: the **Transaction pooler** string (port 6543) plus `?pgbouncer=true&connection_limit=1`. |
+| `DIRECT_URL` | Warn only | Yes | ✓ | ✓ | ✓ | Postgres connection for migrations. On Supabase: the **Session pooler** string (port 5432). The app warns if it's missing; migrations fail without it. |
+| `SUPABASE_URL` | Yes | No | ✓ | ✓ | | Supabase project address, e.g. `https://abcd.supabase.co`, with nothing after the domain. |
+| `SUPABASE_PUBLISHABLE_KEY` | Yes | No | ✓ | ✓ | | Browser key (`sb_publishable_…`, or a legacy `anon` key). Sent to every browser. The server refuses to start if a secret key is put here. |
+| `SUPABASE_SECRET_KEY` | Yes | **Yes** | ✓ | ✓ | | Server-only key (`sb_secret_…`, or a legacy `service_role` key). Sends invitations and reset emails, and deletes sign-ins. |
+| `SUPABASE_JWT_SECRET` | No | **Yes** | | | | Only for projects still signing tokens with the legacy shared secret. Leave unset with the newer signing keys. |
+| `APP_URL` | Prod | No | ✓ | ✓ | | This site's address, e.g. `https://schedule-me-now.vercel.app`. Email links (confirm, invite, reset) point here. Must be https in production. |
+| `CORS_ORIGIN` | Prod | No | ✓ | ✓ | | Comma-separated sites allowed to call the API from a browser, e.g. the worker app `https://stratos-workforce.vercel.app`. Plain addresses only: no path, no trailing slash, never `*`. |
+| `PORT` | No | No | ✓ | | | Port to listen on. Default 4000; the container sets 80 for Vercel. |
+| `SITE_TZ` | No | No | ✓ | optional | | Time zone offered to new businesses, e.g. `America/Chicago` (each business then picks its own). |
+| `NOTIFY_QUIET` | No | No | ✓ | | | `true` stops alerts being echoed to the console. Alerts are still saved. |
+| `NODE_ENV` | No | No | | set by Dockerfile | | `production` turns on the stricter checks above. Tests set `test`. |
+
+## Seed (local only)
+
+| Name | What it is |
+| --- | --- |
+| `SEED_CONFIRM` | The demo seed **deletes all data**, so it refuses any database that isn't local. Setting `yes` overrides that. Never set it for the live database. |
+
+## Deploy settings (GitHub repository secrets only)
+
+| Name | What it is |
+| --- | --- |
+| `DATABASE_URL`, `DIRECT_URL` | Same as above; the workflow applies migrations with them before deploying. |
+| `VERCEL_TOKEN` | Lets the workflow deploy. Create one in Vercel → Account Settings → Tokens, with an expiry; replace it before it runs out. |
+| `VERCEL_ORG_ID` | The Vercel team id. |
+| `VERCEL_PROJECT_ID` | The Vercel project id for this app. |
+
+## Tests
+
+`TEST_DATABASE_URL` points the server tests at their own database. The workflow sets it to a
+throw-away Postgres; locally it defaults to `shifts_test` on your local Postgres.
+
+## Health check
+
+- `GET /api/health`: answers at once if the server is up. Doesn't touch the database.
+- `GET /api/health?db=1`: also checks the database answers within 5 seconds. Returns `503`
+  with `{"ok":false,"db":"unreachable"}` if it doesn't. Use this one for uptime monitors.
+
+## Changing a setting
+
+- **Vercel:** edit it under Environment Variables, then redeploy (a setting change only
+  applies to new deployments). The workflow redeploys on every push to `main`, or use
+  **Redeploy** on the latest production deployment.
+- **Rotating a Supabase key:** create the new key in Supabase, update Vercel (and your local
+  `.env`), redeploy, then delete the old key in Supabase.
+- **Database password:** reset it in Supabase, then update `DATABASE_URL` and `DIRECT_URL` in
+  both Vercel and GitHub.

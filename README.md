@@ -206,6 +206,8 @@ Copy the environment file, then fill in `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KE
 cp server/.env.example server/.env
 ```
 
+Every setting is described in [docs/environment.md](docs/environment.md). The server checks them when it starts and stops with a message naming any that is missing or wrong.
+
 In Supabase → Authentication → URL Configuration, add `http://localhost:5173/**` to the **Redirect URLs**, so email links can come back to your computer.
 
 Install dependencies, create the tables (from `server/prisma/migrations`), and load the demo data. Put your own email in `SEED_OWNER_EMAIL` so you can open the demo business:
@@ -294,6 +296,7 @@ The Supabase↔GitHub integration isn't needed: it runs Supabase's own migration
   - `DATABASE_URL`: the pooler string with the suffix
   - `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`: from Supabase → Project Settings → API Keys
   - `APP_URL`: your site's address, e.g. `https://schedule-me-now.vercel.app`
+  - `CORS_ORIGIN`: the worker app's address, e.g. `https://stratos-workforce.vercel.app`
   - `SITE_TZ=America/Chicago` (the default offered to new businesses)
   - `JWT_SECRET` is no longer used; you can delete it.
 - Create a token under Account Settings → Tokens.
