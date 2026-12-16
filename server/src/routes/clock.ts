@@ -248,7 +248,7 @@ const rangeQuery = z
  * Sessions that started inside [from, to), with the scheduled shift each belongs to and how
  * the real times compare to it (positive lateMinutes = clocked in after the shift started).
  */
-async function sessionsIn(orgId: string, from: Date, to: Date, workerId?: string) {
+export async function sessionsIn(orgId: string, from: Date, to: Date, workerId?: string) {
   // Look back a day so a session that started before `from` is still grouped correctly.
   const punches = await prisma.timePunch.findMany({
     where: { organizationId: orgId, ...(workerId ? { workerId } : {}), atUtc: { gte: new Date(from.getTime() - 86_400_000), lt: new Date(to.getTime() + 86_400_000) } },

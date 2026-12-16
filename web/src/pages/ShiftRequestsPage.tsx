@@ -89,6 +89,7 @@ export function ShiftRequestsPage() {
     try {
       await api(`/shift-requests/${r.id}/${decision}`, { method: 'POST', json: { note: notes[r.id] ?? '' } });
       await qc.invalidateQueries({ queryKey: ['shift-requests'] });
+      void qc.invalidateQueries({ queryKey: ['attention'] });
       // An approval changes who works which shift.
       if (decision === 'approve') {
         void qc.invalidateQueries({ queryKey: ['shifts'] });

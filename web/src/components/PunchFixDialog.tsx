@@ -53,6 +53,7 @@ export function PunchFixDialog({ session, workers = [], suggestedClockOut, onClo
   const done = async (message: string) => {
     await qc.invalidateQueries({ queryKey: ['punches'] });
     void qc.invalidateQueries({ queryKey: ['audit'] });
+    void qc.invalidateQueries({ queryKey: ['attention'] });
     toast('success', message);
     onClose();
   };

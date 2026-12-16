@@ -12,6 +12,7 @@ import { AdminsPage } from './pages/AdminsPage';
 import { TimePunchesPage } from './pages/TimePunchesPage';
 import { TimeOffPage } from './pages/TimeOffPage';
 import { ShiftRequestsPage } from './pages/ShiftRequestsPage';
+import { AttentionBadge, AttentionPage } from './pages/AttentionPage';
 import {
   ForgotPasswordPage,
   LandingPage,
@@ -79,6 +80,7 @@ function Shell() {
           {sup ? (
             <>
               <NavLink to="/" end>Schedule</NavLink>
+              <NavLink to="/attention">Needs attention <AttentionBadge /></NavLink>
               <NavLink to="/workers">Workers</NavLink>
               <NavLink to="/templates">Templates</NavLink>
               <NavLink to="/reports">Reports</NavLink>
@@ -106,6 +108,7 @@ function Shell() {
               <Route path="/templates" element={<TemplatesPage />} />
               <Route path="/reports" element={<ReportsPage />} />
               <Route path="/punches" element={<TimePunchesPage />} />
+              <Route path="/attention" element={<AttentionPage />} />
               <Route path="/time-off" element={<TimeOffPage />} />
               <Route path="/shift-requests" element={<ShiftRequestsPage />} />
               <Route path="/activity" element={<ActivityPage />} />

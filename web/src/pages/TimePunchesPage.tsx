@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
+import { looksForgotten } from '@shift/core';
 import { api } from '../api';
 import { PunchFixDialog, type FixableSession } from '../components/PunchFixDialog';
 import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtTime, getTz, hours, weekStartOf } from '../time';
@@ -27,12 +28,6 @@ interface PunchSession {
   edit: { at: string; by: string; reason: string } | null;
 }
 
-/** Still clocked in an hour after the shift ended, or 14 hours with no shift: probably a forgotten clock-out. */
-export function looksForgotten(s: Pick<PunchSession, 'open' | 'clockInAt' | 'shift'>, now = Date.now()) {
-  if (!s.open) return false;
-  if (s.shift) return now - Date.parse(s.shift.endUtc) > 60 * 60_000;
-  return now - Date.parse(s.clockInAt) > 14 * 60 * 60_000;
-}
 
 /**
  * Small "1h 5m late" / "on time" label. Within 5 minutes counts as on time.

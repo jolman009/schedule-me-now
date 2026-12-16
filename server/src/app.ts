@@ -14,6 +14,7 @@ import { clockRouter, punchesRouter } from './routes/clock';
 import { myTimeOffRouter, timeOffRouter } from './routes/timeoff';
 import { myAlertsRouter, myProfileRouter } from './routes/selfService';
 import { myShiftActionsRouter, shiftRequestsRouter } from './routes/shiftRequests';
+import { attentionRouter } from './routes/attention';
 
 export function createApp() {
   const app = express();
@@ -36,6 +37,7 @@ export function createApp() {
   app.use('/api/punches', punchesRouter);
   app.use('/api/time-off', timeOffRouter);
   app.use('/api/shift-requests', shiftRequestsRouter);
+  app.use('/api/attention', attentionRouter);
   app.use('/api', scheduleRouter);
 
   // In production, serve the built React app from the same origin.

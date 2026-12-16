@@ -64,6 +64,7 @@ export function TimeOffPage() {
     try {
       await api(`/time-off/${r.id}/${decision}`, { method: 'POST', json: { note: notes[r.id] ?? '' } });
       await qc.invalidateQueries({ queryKey: ['time-off'] });
+      void qc.invalidateQueries({ queryKey: ['attention'] });
       // Approved time off changes who can be put on a shift.
       if (decision === 'approve') void qc.invalidateQueries({ queryKey: ['workers'] });
     } catch (e) {

@@ -86,6 +86,7 @@ h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
 .app-header .header-link { color: var(--header-text); font-weight: 600; padding: 6px 10px; border-radius: 6px; }
 .app-header .header-link.active, .app-header .header-link:hover { background: rgba(255,255,255,0.2); }
 .app-header nav a.active, .app-header nav a:hover { background: rgba(255,255,255,0.2); text-decoration: underline; }
+.app-header nav .nav-badge { margin-left: 4px; padding: 0 6px; font-size: 0.75rem; text-decoration: none; }
 main { padding: 16px; max-width: 1400px; margin: 0 auto; }
 
 /* ---------- controls ---------- */
@@ -129,6 +130,7 @@ th { background: var(--surface-2); }
 .issue { padding: 6px 10px; border-radius: 6px; margin: 4px 0; font-size: 0.9rem; border-left: 5px solid; }
 .issue.error { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
 .issue.warning { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.issue.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
 
 /* ---------- coverage ---------- */
 .coverage-summary { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 8px; }
