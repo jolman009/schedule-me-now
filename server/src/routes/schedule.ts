@@ -96,8 +96,8 @@ scheduleRouter.post(
         name: z.string().min(1).max(60),
         startUtc: z.coerce.date(),
         endUtc: z.coerce.date(),
-        notes: z.string().default(''),
-        positionId: z.string().nullable().optional(),
+        notes: z.string().max(1000).default(''),
+        positionId: z.string().max(64).nullable().optional(),
         headcount: z.number().int().min(1).max(50).default(1),
         breakMinutes: z.number().int().min(0).max(240).default(0),
       })
@@ -126,7 +126,7 @@ scheduleRouter.patch(
     const org = req.user!;
     const before = await getShift(org, req.params.id);
     const body = z
-      .object({ startUtc: z.coerce.date().optional(), endUtc: z.coerce.date().optional(), notes: z.string().optional(), name: z.string().optional() })
+      .object({ startUtc: z.coerce.date().optional(), endUtc: z.coerce.date().optional(), notes: z.string().max(1000).optional(), name: z.string().max(100).optional() })
       .parse(req.body);
     const start = body.startUtc ?? before.startUtc;
     const end = body.endUtc ?? before.endUtc;
@@ -204,7 +204,7 @@ scheduleRouter.post(
   '/shifts/:id/assignments',
   ah(async (req, res) => {
     const org = req.user!;
-    const body = timesSchema.extend({ workerId: z.string() }).parse(req.body);
+    const body = timesSchema.extend({ workerId: z.string().max(64) }).parse(req.body);
     const shift = await getShift(org, req.params.id);
     const issues = await validateFor(org, {
       workerId: body.workerId,
@@ -255,7 +255,7 @@ scheduleRouter.patch(
   ah(async (req, res) => {
     const org = req.user!;
     const before = await getAssignment(org, req.params.id);
-    const body = timesSchema.extend({ workerId: z.string().optional() }).parse(req.body);
+    const body = timesSchema.extend({ workerId: z.string().max(64).optional() }).parse(req.body);
     const next = {
       workerId: body.workerId ?? before.workerId,
       actualStartUtc: body.actualStartUtc === undefined ? before.actualStartUtc : body.actualStartUtc,
@@ -325,7 +325,7 @@ scheduleRouter.post(
   '/assignments/swap',
   ah(async (req, res) => {
     const org = req.user!;
-    const { a: aId, b: bId } = z.object({ a: z.string(), b: z.string() }).parse(req.body);
+    const { a: aId, b: bId } = z.object({ a: z.string().max(64), b: z.string().max(64) }).parse(req.body);
     const [a, b] = await Promise.all([getAssignment(org, aId), getAssignment(org, bId)]);
     if (a.workerId === b.workerId) throw new HttpError(400, 'Both assignments belong to the same worker');
     const warnings = await validateSwap(org, a, b);

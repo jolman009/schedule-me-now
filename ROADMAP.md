@@ -47,6 +47,7 @@ Schedule Me Now already covers copying a week (generate from templates), open sh
 
 ## Done
 
+- **Rate limits and input limits (Dec 2026).** Per-person limits on creating a business, invitation and reset emails, clock taps, worker requests, exports and clearing data ("Too many tries. Please wait …"). Every text field has a maximum length, validation errors name the field, and every response carries standard security headers. See [docs/environment.md](docs/environment.md).
 - **Request logs and error refs (Dec 2026).** One JSON log line per API call with ids, status and timing (never names or emails), an `X-Request-Id` header on every response, and server errors show "Something went wrong (ref …)" so a reported problem can be found in Vercel's logs. See the Logs section of [docs/environment.md](docs/environment.md).
 - **Settings check (Dec 2026).** The server checks its settings when it starts and stops with a message naming any that is missing or malformed (including a secret key put where the browser key goes). Every setting is listed in [docs/environment.md](docs/environment.md), and `/api/health?db=1` also checks the database answers.
 - **Schedule by person (Dec 2026).** A **People** view on the Schedule page, next to Week and Month: one row per worker and one column per day, with each worker's shifts, approved time off and paid hours for the week. It flags overtime, going over the worker's own weekly maximum, double-bookings, shifts during time off and workers with no shifts, and shows open spots in a row of their own. Click any shift to open it.

@@ -151,7 +151,7 @@ myShiftActionsRouter.get(
   ah(async (req, res) => {
     const org = req.user!;
     const workerId = workerOf(req);
-    const { assignmentId } = z.object({ assignmentId: z.string() }).parse(req.query);
+    const { assignmentId } = z.object({ assignmentId: z.string().max(64) }).parse(req.query);
     const mine = await prisma.assignment.findFirst({ where: { id: assignmentId, organizationId: org.organizationId, workerId, status: 'ASSIGNED' } });
     if (!mine) throw new HttpError(404, 'Shift not found');
     const now = new Date();

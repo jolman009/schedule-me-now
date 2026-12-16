@@ -30,7 +30,7 @@ setting's value.
 | Name | Required | Secret | Local | Vercel | GitHub | What it is |
 | --- | --- | --- | --- | --- | --- | --- |
 | `DATABASE_URL` | Yes | Yes | ✓ | ✓ | ✓ | Postgres connection the app uses. On Supabase: the **Transaction pooler** string (port 6543) plus `?pgbouncer=true&connection_limit=1`. |
-| `DIRECT_URL` | Warn only | Yes | ✓ | ✓ | ✓ | Postgres connection for migrations. On Supabase: the **Session pooler** string (port 5432). The app warns if it's missing; migrations fail without it. |
+| `DIRECT_URL` | Warn only | Yes | ✓ | | ✓ | Postgres connection for migrations. On Supabase: the **Session pooler** string (port 5432). Migrations fail without it. The app only warns about it outside production, since live migrations run from GitHub. |
 | `SUPABASE_URL` | Yes | No | ✓ | ✓ | | Supabase project address, e.g. `https://abcd.supabase.co`, with nothing after the domain. |
 | `SUPABASE_PUBLISHABLE_KEY` | Yes | No | ✓ | ✓ | | Browser key (`sb_publishable_…`, or a legacy `anon` key). Sent to every browser. The server refuses to start if a secret key is put here. |
 | `SUPABASE_SECRET_KEY` | Yes | **Yes** | ✓ | ✓ | | Server-only key (`sb_secret_…`, or a legacy `service_role` key). Sends invitations and reset emails, and deletes sign-ins. |
@@ -94,3 +94,30 @@ emails, names, phone numbers, notes or tokens.
 "Something went wrong (ref 3f9a2c7e81b0)" in either app. Search the Runtime Logs for that
 ref: it is the `requestId` on both the request line and the error line. Every response also
 carries it in the `X-Request-Id` header.
+
+## Rate limits
+
+Counted per signed-in person, in each server copy's memory. Vercel can run several copies,
+so the limits stop bursts and runaway scripts rather than being exact. Going over returns
+`429` with "Too many tries. Please wait N minutes and try again." and a `Retry-After`
+header; both apps show the message. The rules are in `server/src/rateLimit.ts`.
+
+| Calls | Limit |
+| --- | --- |
+| Creating a business | 5 an hour |
+| Invitations and password-reset emails, adding admins | 30 an hour |
+| Clock taps (worker app) | 12 a minute |
+| Time-off requests, shift requests, call-outs (worker app) | 20 per 10 minutes |
+| Exports (CSV, calendar, PDF) | 30 per 10 minutes |
+| Clear all data | 5 an hour |
+
+Calls that work without signing in (`/api/health`, `/api/public-config`) are cheap and not
+limited. Sign-in itself happens at Supabase, which has its own limits.
+
+## Security headers
+
+Every response carries `X-Frame-Options: DENY` and `frame-ancestors 'none'` (no framing by
+other sites), `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+strict-origin-when-cross-origin`, a `Permissions-Policy` turning off camera, microphone and
+location, and HSTS in production. Every text field has a maximum length; going over gets a
+message naming the field, e.g. "Notes is too long (at most 1000 characters)."

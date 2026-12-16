@@ -95,7 +95,7 @@ reportsRouter.get(
  * a running weekly total, and the moment they reached the overtime threshold (e.g. 40h).
  * Admins only. `workerId` narrows it to one worker.
  */
-const earningsQuery = z.object({ week: z.string().optional(), workerId: z.string().optional() });
+const earningsQuery = z.object({ week: z.string().max(10).optional(), workerId: z.string().max(64).optional() });
 
 reportsRouter.get(
   '/earnings',
@@ -228,7 +228,7 @@ async function earningsReport(org: Org, q: z.infer<typeof earningsQuery>) {
 const exportQuery = z.object({
   from: z.coerce.date(),
   to: z.coerce.date(),
-  workerId: z.string().optional(),
+  workerId: z.string().max(64).optional(),
 });
 
 /** Supervisors can export anything; workers only their own shifts. */

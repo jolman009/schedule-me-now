@@ -27,7 +27,7 @@ const HISTORY_LIMIT = 200;
 
 const listQuery = z.object({
   /** Who made the change (a user id). */
-  userId: z.string().min(1).optional(),
+  userId: z.string().min(1).max(64).optional(),
   type: z.enum(Object.keys(ACTIVITY_TYPES) as [ActivityType, ...ActivityType[]]).optional(),
   /** Business-local dates, both inclusive (YYYY-MM-DD). */
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -35,7 +35,7 @@ const listQuery = z.object({
   /** Words in the description, e.g. a worker's name. */
   q: z.string().trim().max(100).optional(),
   /** The last entry id of the previous page. */
-  cursor: z.string().min(1).optional(),
+  cursor: z.string().min(1).max(64).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(PAGE),
 });
 
@@ -105,7 +105,7 @@ activityRouter.get(
   }),
 );
 
-const historyQuery = z.object({ entityType: z.enum(['TimeOff', 'ShiftRequest', 'TimePunch']), entityId: z.string().min(1) });
+const historyQuery = z.object({ entityType: z.enum(['TimeOff', 'ShiftRequest', 'TimePunch']), entityId: z.string().min(1).max(64) });
 
 /**
  * Every change made to one time-off request, shift request or clock-in, oldest first.

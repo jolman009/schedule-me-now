@@ -280,7 +280,7 @@ adminRouter.post(
   ah(async (req, res) => {
     const org = req.user!;
     const organizationId = org.organizationId;
-    const { confirm } = z.object({ confirm: z.string() }).parse(req.body ?? {});
+    const { confirm } = z.object({ confirm: z.string().max(200) }).parse(req.body ?? {});
     if (confirm.trim() !== RESET_CONFIRMATION) throw new HttpError(400, `Type ${RESET_CONFIRMATION} to confirm`);
 
     // Supabase sign-ins of everyone being removed go first.

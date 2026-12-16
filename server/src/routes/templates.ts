@@ -17,7 +17,7 @@ const templateSchema = z.object({
   earlyStartAllowed: z.boolean().default(false),
   maxEarlyStartMinutes: z.number().int().min(0).max(12 * 60).default(240),
   active: z.boolean().default(true),
-  positionId: z.string().nullable().default(null),
+  positionId: z.string().max(64).nullable().default(null),
   headcount: z.number().int().min(1).max(50).default(1),
   breakMinutes: z.number().int().min(0).max(240).default(0),
 });

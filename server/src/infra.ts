@@ -4,6 +4,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 import { getAuthAdmin, verifyAccessToken, type AccessClaims } from './supabase';
 import { log } from './logging';
+import { hit, ruleFor, tooManyMessage } from './rateLimit';
 
 export const config = {
   port: Number(process.env.PORT ?? 4000),
@@ -31,6 +32,23 @@ export const ah =
   (req, res, next) =>
     fn(req, res, next).catch(next);
 
+/** A short sentence for the first problem, e.g. "Notes is too long (at most 1000 characters)." */
+export function describeZodError(err: ZodError): string {
+  const issue = err.issues[0];
+  if (!issue) return 'Invalid input';
+  const key = [...issue.path].reverse().find((p) => typeof p === 'string') as string | undefined;
+  const field = key
+    ? key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/Id$/, '').replace(/^./, (c) => c.toUpperCase()).trim()
+    : '';
+  if (issue.code === 'too_big' && issue.type === 'string') {
+    return `${field || 'A text field'} is too long (at most ${issue.maximum} characters).`;
+  }
+  if (issue.code === 'too_small' && issue.type === 'string' && issue.minimum === 1) {
+    return `${field || 'A required field'} can\u2019t be empty.`;
+  }
+  return field ? `Invalid input: ${field}. ${issue.message}` : `Invalid input. ${issue.message}`;
+}
+
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
     // Expected (bad input, not allowed, not found): the request log line records the status
@@ -41,7 +59,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   }
   if (err instanceof ZodError) {
     res.locals.errorCode = 'INVALID_INPUT';
-    res.status(400).json({ error: 'Invalid input', details: err.flatten() });
+    res.status(400).json({ error: describeZodError(err), details: err.flatten() });
     return;
   }
   // express.json() rejects malformed or oversized bodies with a status of its own.
@@ -102,16 +120,27 @@ function bearer(req: Request): string | undefined {
 }
 
 /** Verify the Supabase access token only. Used by onboarding, before a business exists. */
-export const requireIdentity: RequestHandler = (req, _res, next) => {
+export const requireIdentity: RequestHandler = (req, res, next) => {
   const token = bearer(req);
   if (!token) return next(new HttpError(401, 'Not signed in'));
   verifyAccessToken(token)
-    .then((claims) => {
-      if (claims.isAnonymous) return next(new HttpError(401, 'Please sign in with an email account'));
-      req.identity = claims;
-      next();
-    })
-    .catch(() => next(new HttpError(401, 'Session expired, please sign in again')));
+    .then(
+      (claims) => {
+        if (claims.isAnonymous) return next(new HttpError(401, 'Please sign in with an email account'));
+        req.identity = claims;
+        // Rate limits count per verified person, so nobody can use up someone else's allowance.
+        const rule = ruleFor(req);
+        const over = rule ? hit(rule, claims.sub) : null;
+        if (over) {
+          res.setHeader('Retry-After', String(over.retryAfterSec));
+          return next(
+            new HttpError(429, tooManyMessage(over.retryAfterSec), { code: 'RATE_LIMITED', retryAfter: over.retryAfterSec }),
+          );
+        }
+        next();
+      },
+      () => next(new HttpError(401, 'Session expired, please sign in again')),
+    );
 };
 
 /**

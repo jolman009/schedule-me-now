@@ -164,7 +164,7 @@ clockRouter.get(
 const punchBody = z.object({
   type: z.enum(PUNCH_TYPES),
   /** Optional: clock in for this specific shift of mine (otherwise the app picks the matching one). */
-  assignmentId: z.string().optional(),
+  assignmentId: z.string().max(64).optional(),
 });
 
 const ALLOWED: Record<PunchType, ClockState[]> = {
@@ -306,7 +306,7 @@ punchesRouter.use(requireAuth, requireSupervisor);
 punchesRouter.get(
   '/',
   ah(async (req, res) => {
-    const q = rangeQuery.and(z.object({ workerId: z.string().optional() })).parse(req.query);
+    const q = rangeQuery.and(z.object({ workerId: z.string().max(64).optional() })).parse(req.query);
     res.json({ sessions: await sessionsIn(req.user!.organizationId, q.from, q.to, q.workerId) });
   }),
 );
@@ -434,7 +434,7 @@ punchesRouter.post(
   '/sessions',
   ah(async (req, res) => {
     const me = req.user!;
-    const body = timelineBody.and(z.object({ workerId: z.string() })).parse(req.body);
+    const body = timelineBody.and(z.object({ workerId: z.string().max(64) })).parse(req.body);
     const worker = await prisma.worker.findFirst({ where: { id: body.workerId, organizationId: me.organizationId } });
     if (!worker) throw new HttpError(404, 'Worker not found');
     const now = new Date();

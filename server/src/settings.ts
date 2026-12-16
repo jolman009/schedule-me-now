@@ -66,8 +66,10 @@ export function checkSettings(env: Env = process.env): SettingsReport {
     errors.push('DATABASE_URL must be a Postgres connection string starting with postgresql://.');
   }
   const direct = get('DIRECT_URL');
-  if (!direct) warnings.push('DIRECT_URL is missing. Database migrations need it (the app itself does not).');
-  else if (!/^postgres(ql)?:$/.test(parseUrl(direct)?.protocol ?? '')) {
+  // Only migrations use it, and in production they run from GitHub Actions with their own copy.
+  if (!direct) {
+    if (!production) warnings.push('DIRECT_URL is missing. Database migrations need it (the app itself does not).');
+  } else if (!/^postgres(ql)?:$/.test(parseUrl(direct)?.protocol ?? '')) {
     errors.push('DIRECT_URL must be a Postgres connection string starting with postgresql://.');
   }
 

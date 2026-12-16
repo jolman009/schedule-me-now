@@ -18,9 +18,29 @@ import { myShiftActionsRouter, shiftRequestsRouter } from './routes/shiftRequest
 import { attentionRouter } from './routes/attention';
 import { activityRouter } from './routes/activity';
 
+/** Standard protections on every response. */
+const securityHeaders: express.RequestHandler = (_req, res, next) => {
+  // Don't let other sites show these pages inside a frame (clickjacking).
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  // Browsers must trust the declared content type, not guess it.
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Other sites only learn which site a visitor came from, never the page or its query.
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // This site never needs the camera, microphone or location.
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // HTTPS only (Vercel serves HTTPS; harmless locally, where browsers ignore it on http).
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+  }
+  next();
+};
+
 export function createApp() {
   const app = express();
+  app.disable('x-powered-by');
   app.use(requestLogger);
+  app.use(securityHeaders);
   // exposedHeaders: lets the worker app (another site) read the request id too.
   app.use(cors({ origin: config.corsOrigin, exposedHeaders: ['X-Request-Id'] }));
   app.use(express.json({ limit: '1mb' }));

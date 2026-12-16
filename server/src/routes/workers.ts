@@ -14,7 +14,7 @@ const availabilitySchema = z.array(z.object({ dayOfWeek: z.number().int().min(1)
 const workerSchema = z.object({
   name: z.string().min(1).max(100),
   phone: z.string().max(40).default(''),
-  email: z.string().email().or(z.literal('')).default(''),
+  email: z.string().max(254).email().or(z.literal('')).default(''),
   maxWeeklyHours: z.number().int().min(0).max(168).default(40),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#93c5fd'),
   active: z.boolean().default(true),

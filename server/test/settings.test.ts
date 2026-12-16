@@ -40,11 +40,13 @@ describe('start-up settings check', () => {
     expect(checkSettings({ ...rest, NODE_ENV: 'development' }).errors).toEqual([]);
   });
 
-  it('only warns about a missing DIRECT_URL (migrations need it, the app does not)', () => {
+  it('only warns about a missing DIRECT_URL, and only outside production', () => {
     const { DIRECT_URL: _d, ...rest } = good;
-    const r = checkSettings(rest);
-    expect(r.errors).toEqual([]);
-    expect(r.warnings[0]).toMatch(/^DIRECT_URL/);
+    const local = checkSettings({ ...rest, NODE_ENV: 'development' });
+    expect(local.errors).toEqual([]);
+    expect(local.warnings[0]).toMatch(/^DIRECT_URL/);
+    // In production migrations run from GitHub Actions, so the live server doesn't need it.
+    expect(checkSettings(rest)).toEqual({ errors: [], warnings: [] });
   });
 
   it('refuses a secret key in the publishable slot, and the reverse', () => {
