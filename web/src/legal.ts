@@ -8,17 +8,17 @@
  */
 export const LEGAL = {
   /** The person or company that runs Schedule Me Now, e.g. "Jane Doe" or "Acme Software LLC". */
-  operator: '',
+  operator: 'Joel Guzman',
   /** Where people send privacy questions and deletion requests. */
-  contactEmail: '',
+  contactEmail: 'jolmanpress@gmail.com',
   /** Optional postal address, shown under the contact email when set. */
   postalAddress: '',
   /** Whose law governs the terms, e.g. "the State of Texas, USA". */
-  governingLaw: '',
+  governingLaw: 'the State of Texas, USA',
   /** Where the database and hosting are, e.g. "the United States". Check the Supabase project's region. */
-  dataLocation: '',
+  dataLocation: 'the United States (East US, Virginia)',
   /** The date this version takes effect, written out, e.g. "January 5, 2027". */
-  effectiveDate: '',
+  effectiveDate: 'December 17, 2026',
 };
 
 /** True once every required detail is filled in. */
