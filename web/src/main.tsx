@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './auth';
 import { UiProvider } from './components/ui';
@@ -22,6 +22,7 @@ import {
   SignUpPage,
 } from './pages/AccountPages';
 import { AppHeader } from './components/AppHeader';
+import { PrivacyPage, TermsPage } from './pages/LegalPages';
 import './styles.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: 1 } } });
@@ -32,6 +33,11 @@ function Centered({ children }: { children: React.ReactNode }) {
 
 function Shell() {
   const { loading, configError, session, user, needsOnboarding, recovery, signOut } = useAuth();
+  const { pathname } = useLocation();
+
+  // The legal pages are public: the same page signed in or out, without waiting for sign-in.
+  if (pathname === '/terms') return <TermsPage />;
+  if (pathname === '/privacy') return <PrivacyPage />;
 
   if (loading) return <p style={{ padding: 16 }} role="status">Loading…</p>;
   if (configError) {

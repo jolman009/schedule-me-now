@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { appOrigin, getSupabase } from '../supabase';
 import { WeekStartSelect } from '../components/WeekStartSelect';
 import { BrandLockup } from '../components/Brand';
+import { LegalFooter } from './LegalPages';
 import type { User } from '../types';
 
 export const MIN_PASSWORD = 10;
@@ -18,6 +19,9 @@ function AuthCard({ title, children, wide = false }: { title: string; children: 
       </p>
       <h1>{title}</h1>
       {children}
+      <p className="legal-links muted">
+        <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link>
+      </p>
     </div>
   );
 }
@@ -132,7 +136,7 @@ export function LandingPage() {
           <Link className="btn big" to="/signup">Get started</Link>
         </section>
       </main>
-      <footer className="landing-footer muted">© {new Date().getFullYear()} Schedule Me Now</footer>
+      <LegalFooter />
     </div>
   );
 }
@@ -273,6 +277,10 @@ export function SignUpPage() {
         >
           {busy ? 'Creating…' : 'Create account'}
         </button>
+        <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
+          By creating an account, you agree to the <Link to="/terms">Terms of service</Link> and the{' '}
+          <Link to="/privacy">Privacy notice</Link>.
+        </p>
       </form>
       <p style={{ marginTop: 12 }}>
         Already have an account? <Link to="/signin">Sign in</Link>
