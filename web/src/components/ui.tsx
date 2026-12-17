@@ -177,3 +177,101 @@ export function DownloadButton({ path, params, className = 'secondary', title, c
     </button>
   );
 }
+
+// ---------- export menu ----------
+export interface ExportOption {
+  label: string;
+  /** A short note under the label, e.g. what the file opens in. */
+  hint?: string;
+  path: string;
+  params: Record<string, string>;
+}
+
+/**
+ * One "Export" button that opens a short list of file types.
+ * Keyboard: Enter/Space/ArrowDown opens it, arrow keys move, Escape closes and returns focus.
+ * A click anywhere else closes it.
+ */
+export function ExportMenu({ options, label = 'Export' }: { options: ExportOption[]; label?: string }) {
+  const { toast } = useUi();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const id = useRef(`export-menu-${Math.random().toString(36).slice(2, 8)}`).current;
+
+  useEffect(() => {
+    if (!open) return;
+    items.current[0]?.focus();
+    const away = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+
+  const close = (focusButton = true) => {
+    setOpen(false);
+    if (focusButton) btn.current?.focus();
+  };
+
+  const run = async (o: ExportOption) => {
+    close();
+    setBusy(o.label);
+    try {
+      await downloadFile(o.path, o.params);
+    } catch (e) {
+      toast('error', `Download failed: ${errorText(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    const list = items.current.filter(Boolean) as HTMLButtonElement[];
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); list[0]?.focus(); }
+    else if (e.key === 'End') { e.preventDefault(); list[list.length - 1]?.focus(); }
+    else if (e.key === 'Tab') close(false);
+  };
+
+  return (
+    <div className="menu-wrap" ref={wrap}>
+      <button
+        ref={btn}
+        type="button"
+        className="secondary"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={id}
+        disabled={!!busy}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); } }}
+      >
+        {busy ? 'Downloading…' : label}
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M3 5l4 4 4-4" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
+      </button>
+      {open && (
+        <div className="menu-list" role="menu" id={id} aria-label={label} onKeyDown={onMenuKey}>
+          {options.map((o, i) => (
+            <button
+              key={o.label}
+              ref={(el) => { items.current[i] = el; }}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => void run(o)}
+            >
+              <span>{o.label}</span>
+              {o.hint && <span className="menu-hint">{o.hint}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

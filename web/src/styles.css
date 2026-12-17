@@ -161,6 +161,40 @@ label { font-weight: 600; display: block; margin-bottom: 4px; }
 .segmented button { border: 0; border-radius: 0; background: transparent; color: var(--primary); }
 .segmented button[aria-pressed='true'] { background: var(--primary); color: var(--primary-text); }
 
+/* ‹ This week › */
+.period-nav { display: inline-flex; border: 2px solid var(--primary); border-radius: var(--radius); overflow: hidden; }
+.period-nav button { border: 0; border-radius: 0; background: transparent; color: var(--primary); min-width: 44px; justify-content: center; }
+.period-nav button + button { border-left: 2px solid var(--primary); }
+.period-nav button:hover { background: var(--surface); }
+.period-nav button[aria-pressed='true'] { color: var(--muted); }
+
+/* Export ▾ */
+.menu-wrap { position: relative; display: inline-block; }
+.menu-list {
+  position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 240px;
+  background: var(--bg); border: 2px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.18); padding: 4px;
+}
+.menu-list button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0; width: 100%;
+  background: none; border: 0; color: var(--text); text-align: left; padding: 8px 12px; min-height: 44px; border-radius: 6px;
+}
+.menu-list button:hover, .menu-list button:focus-visible { background: var(--surface); }
+.menu-list .menu-hint { font-weight: 400; font-size: 0.85rem; color: var(--muted); }
+
+/* Schedule page on phones: title, then the view switch across the full width, then ‹ This week ›. */
+@media (max-width: 600px) {
+  .schedule-head h1 { flex-basis: 100%; font-size: 1.5rem; }
+  .schedule-head .segmented { flex: 1 1 100%; }
+  .schedule-head .segmented button { flex: 1; justify-content: center; }
+  .schedule-head .period-nav { flex: 1 1 100%; }
+  .schedule-head .period-nav button:nth-child(2) { flex: 1; }
+  .schedule-actions > * { flex: 1 1 auto; }
+  .schedule-actions .generate-btn { flex-basis: 100%; justify-content: center; }
+  .schedule-actions > button { justify-content: center; }
+  .schedule-actions .menu-wrap > button { width: 100%; justify-content: center; }
+}
+
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { background: var(--surface-2); }
@@ -282,8 +316,9 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 @media (max-width: 600px) { .hide-sm { display: none; } }
 @media (max-width: 900px) {
   .week-layout { grid-template-columns: 1fr; }
-  .worker-palette { position: static; }
-  .worker-palette .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* The phone agenda has no drop targets (and dragging needs a mouse), so the Workers box is hidden.
+     Tapping a shift still lists the available workers. */
+  .worker-palette { display: none; }
   .week-grid { display: none; }
   .agenda { display: block; }
   .month-cell { min-height: 72px; }

@@ -12,7 +12,7 @@ import { PeopleView } from '../components/PeopleView';
 import { ShiftDialog } from '../components/ShiftDialog';
 import { AddShiftDialog } from '../components/AddShiftDialog';
 import { CoverageTimeline, EarlyStartList, GapAlerts, UnderstaffedAlerts } from '../components/Coverage';
-import { DownloadButton, errorText, useUi } from '../components/ui';
+import { ExportMenu, errorText, useUi } from '../components/ui';
 
 export function SchedulePage() {
   const [params, setParams] = useSearchParams();
@@ -106,7 +106,7 @@ export function SchedulePage() {
 
   return (
     <>
-      <div className="toolbar">
+      <div className="toolbar schedule-head">
         <h1 style={{ margin: 0, marginRight: 'auto' }}>{title}</h1>
         <div className="segmented" role="group" aria-label="Calendar view">
           <button aria-pressed={view === 'week'} onClick={() => setParams({ view: 'week', week: weekStart })}>Week</button>
@@ -114,16 +114,21 @@ export function SchedulePage() {
           <button aria-pressed={view === 'people'} onClick={() => setParams({ view: 'people', week: weekStart })}>People</button>
         </div>
         {weekly ? (
-          <>
-            <button className="secondary" onClick={() => go({ week: addDays(weekStart, -7) })} aria-label="Previous week">← Prev</button>
-            <button className="secondary" onClick={() => go({ week: currentWeekStart() })}>This week</button>
-            <button className="secondary" onClick={() => go({ week: addDays(weekStart, 7) })} aria-label="Next week">Next →</button>
-          </>
+          <PeriodNav
+            label="week"
+            onPrev={() => go({ week: addDays(weekStart, -7) })}
+            onNext={() => go({ week: addDays(weekStart, 7) })}
+            onToday={() => go({ week: currentWeekStart() })}
+            isCurrent={weekStart === currentWeekStart()}
+          />
         ) : (
-          <>
-            <button className="secondary" onClick={() => setParams({ view, month: DateTime.fromISO(month).minus({ months: 1 }).toISODate()! })} aria-label="Previous month">← Prev</button>
-            <button className="secondary" onClick={() => setParams({ view, month: DateTime.fromISO(month).plus({ months: 1 }).toISODate()! })} aria-label="Next month">Next →</button>
-          </>
+          <PeriodNav
+            label="month"
+            onPrev={() => setParams({ view, month: DateTime.fromISO(month).minus({ months: 1 }).toISODate()! })}
+            onNext={() => setParams({ view, month: DateTime.fromISO(month).plus({ months: 1 }).toISODate()! })}
+            onToday={() => setParams({ view, month: localDay(todayLocal()).startOf('month').toISODate()! })}
+            isCurrent={month === localDay(todayLocal()).startOf('month').toISODate()}
+          />
         )}
       </div>
 
@@ -142,11 +147,11 @@ export function SchedulePage() {
         </section>
       )}
 
-      <div className="toolbar">
+      <div className="toolbar schedule-actions">
         {weekly && !shifts.isLoading && (
           // Generating skips shifts that already exist, so on a partly filled week it
           // only adds the missing days (e.g. a day before the week start changed).
-          <button className={weekHasShifts ? 'secondary' : undefined} onClick={generate}>
+          <button className={weekHasShifts ? 'secondary generate-btn' : 'generate-btn'} onClick={generate}>
             {weekHasShifts ? 'Fill in missing shifts from templates' : 'Generate this week from templates'}
           </button>
         )}
@@ -159,9 +164,13 @@ export function SchedulePage() {
         >
           Add a shift
         </button>
-        <DownloadButton path="/reports/export/pdf" params={exportRange}>Export PDF</DownloadButton>
-        <DownloadButton path="/reports/export/csv" params={exportRange}>Export CSV</DownloadButton>
-        <DownloadButton path="/reports/export/ics" params={exportRange}>Export ICS</DownloadButton>
+        <ExportMenu
+          options={[
+            { label: 'PDF', hint: 'to print or share', path: '/reports/export/pdf', params: exportRange },
+            { label: 'Spreadsheet (CSV)', hint: 'Excel, Google Sheets', path: '/reports/export/csv', params: exportRange },
+            { label: 'Calendar file (ICS)', hint: 'Google, Apple, Outlook calendars', path: '/reports/export/ics', params: exportRange },
+          ]}
+        />
       </div>
 
       {shifts.isLoading && <p>Loading schedule…</p>}
@@ -242,5 +251,28 @@ export function SchedulePage() {
         />
       )}
     </>
+  );
+}
+
+/** ‹ This week › — one compact group for moving between weeks (or months). */
+function PeriodNav({ label, onPrev, onNext, onToday, isCurrent }: {
+  label: 'week' | 'month';
+  onPrev: () => void;
+  onNext: () => void;
+  onToday: () => void;
+  isCurrent: boolean;
+}) {
+  return (
+    <div className="period-nav" role="group" aria-label={`Change ${label}`}>
+      <button className="secondary" onClick={onPrev} aria-label={`Previous ${label}`}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M11 3L5 9l6 6" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      <button className="secondary" onClick={onToday} aria-pressed={isCurrent} title={isCurrent ? `Showing this ${label}` : `Go to this ${label}`}>
+        This {label}
+      </button>
+      <button className="secondary" onClick={onNext} aria-label={`Next ${label}`}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 3l6 6-6 6" stroke="currentColor" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+    </div>
   );
 }
