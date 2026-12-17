@@ -94,7 +94,7 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
       <nav aria-label="Main" className="wide-only">
         {(isAdmin ? ADMIN_LINKS : WORKER_LINKS).map((l) => <Item key={l.to} link={l} />)}
       </nav>
-      <AccountMenu userName={userName} role={role} onSignOut={onSignOut} />
+      <AccountMenu userName={userName} role={role} isAdmin={isAdmin} onSignOut={onSignOut} />
 
       <button
         className="menu-btn narrow-only"
@@ -139,6 +139,7 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
             <section>
               <h2>Your account</h2>
               <p className="who">{userName} ({role})</p>
+              {isAdmin && <NavLink to="/account/alerts" onClick={close}>Alerts on this device</NavLink>}
               <NavLink to="/account/password" onClick={close}>Change password</NavLink>
               <button className="link" onClick={() => { close(); onSignOut(); }}>Sign out</button>
             </section>
@@ -149,8 +150,8 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
   );
 }
 
-/** Wide screens: your name, Change password and Sign out behind one Account button, so the page links fit on one row. */
-function AccountMenu({ userName, role, onSignOut }: { userName: string; role: string; onSignOut: () => void }) {
+/** Wide screens: your name, Alerts on this device, Change password and Sign out behind one Account button, so the page links fit on one row. */
+function AccountMenu({ userName, role, isAdmin, onSignOut }: { userName: string; role: string; isAdmin: boolean; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -219,6 +220,7 @@ function AccountMenu({ userName, role, onSignOut }: { userName: string; role: st
             <strong>{userName}</strong>
             <span className="muted">{role}</span>
           </p>
+          {isAdmin && <button role="menuitem" tabIndex={-1} onClick={() => { close(); navigate('/account/alerts'); }}>Alerts on this device</button>}
           <button role="menuitem" tabIndex={-1} onClick={() => { close(); navigate('/account/password'); }}>Change password</button>
           <button role="menuitem" tabIndex={-1} onClick={() => { close(); onSignOut(); }}>Sign out</button>
         </div>

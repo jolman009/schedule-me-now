@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -13,6 +13,8 @@ import { TimePunchesPage } from './pages/TimePunchesPage';
 import { TimeOffPage } from './pages/TimeOffPage';
 import { ShiftRequestsPage } from './pages/ShiftRequestsPage';
 import { AttentionPage } from './pages/AttentionPage';
+import { AlertsPage } from './pages/AlertsPage';
+import { resyncPush } from './push';
 import {
   ForgotPasswordPage,
   LandingPage,
@@ -29,6 +31,14 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWind
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <main id="main" className="centered">{children}</main>;
+}
+
+/** Admins with alerts already on: make sure the server still has this device (runs once per sign-in). */
+function PushResync() {
+  useEffect(() => {
+    void resyncPush();
+  }, []);
+  return null;
 }
 
 function Shell() {
@@ -80,6 +90,7 @@ function Shell() {
   return (
     <>
       <a href="#main" className="skip-link">Skip to content</a>
+      {sup && <PushResync />}
       <AppHeader organizationName={user.organizationName} userName={user.name} isAdmin={sup} onSignOut={() => void signOut()} />
       <main id="main">
         <Routes>
@@ -96,6 +107,7 @@ function Shell() {
               <Route path="/activity" element={<ActivityPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/admins" element={<AdminsPage />} />
+              <Route path="/account/alerts" element={<AlertsPage />} />
             </>
           ) : (
             <Route path="/" element={<MyShiftsPage />} />

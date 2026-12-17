@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { api, setUnauthorizedHandler, tokenStore } from './api';
+import { turnOffForSignOut } from './push';
 import { getSupabase } from './supabase';
 import { setBusinessTz, setBusinessWeekStart } from './time';
 import type { User } from './types';
@@ -78,6 +79,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         /* storage unavailable */
       }
     }
+    // Stop this device's alerts for this person while the sign-in still works. Not after an
+    // expired session (a reason is given): the request would fail and sign out again.
+    if (!reason) await turnOffForSignOut();
     // End the session on the server (waiting at most a few seconds), then always clear the
     // saved sign-in in this browser before showing the signed-out pages, so a quick reload
     // can't restore it.

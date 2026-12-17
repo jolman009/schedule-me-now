@@ -3,13 +3,14 @@
 // What it does:
 //  - Keeps a copy of the app's own files (scripts, styles, icons) so repeat visits load fast.
 //  - Shows /offline.html when a page can't load because there is no connection.
+//  - Shows push alerts (new requests, call-outs, open shifts) and opens the right page when tapped.
 //
 // What it never does:
 //  - Touch /api/ requests or anything on another site (sign-in, Supabase). Schedules, workers
 //    and other business data always come fresh from the server and are never stored here.
 //
 // Bump VERSION to throw away every old cache on the next visit.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `smn-shell-${VERSION}`;
 const ASSET_CACHE = `smn-assets-${VERSION}`;
 const MAX_ASSETS = 60;
@@ -97,4 +98,44 @@ self.addEventListener('fetch', (event) => {
   } else if (url.pathname.startsWith('/brand/') || /^\/(favicon|apple-touch-icon)/.test(url.pathname)) {
     event.respondWith(staleWhileRevalidate(request));
   }
+});
+
+// ---------- push alerts ----------
+// The server encrypts each alert for this device; the browser decrypts it before this runs.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || 'Schedule Me Now';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || '',
+      icon: '/brand/icon-192.png',
+      badge: '/favicon-32.png',
+      tag: data.tag,
+      // Only allow same-site pages to be opened from an alert.
+      data: { url: typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/' },
+    }),
+  );
+});
+
+// Tapping an alert: reuse an open tab of the app if there is one, otherwise open a new window.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const mine = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      if (mine) {
+        await mine.focus();
+        if ('navigate' in mine) return mine.navigate(url);
+        return;
+      }
+      return self.clients.openWindow(url);
+    })(),
+  );
 });
