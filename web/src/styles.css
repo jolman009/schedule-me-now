@@ -437,3 +437,8 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 .ai-calls { list-style: none; padding: 0; margin: 8px 0 0; }
 .ai-calls > li { padding: 6px 0; border-bottom: 1px solid var(--surface-2); }
 .ai-pre { white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; font-size: 0.8rem; background: var(--surface); padding: 8px; border-radius: 6px; margin: 4px 0; }
+.ai-ask { margin-bottom: 16px; }
+.ai-ask-row { display: flex; gap: 8px; }
+.ai-ask-row input { flex: 1; min-width: 0; }
+.ai-examples { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.ai-answer { margin: 6px 0; white-space: pre-line; }

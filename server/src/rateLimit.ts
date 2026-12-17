@@ -45,6 +45,7 @@ export const RULES: Rule[] = [
   { name: 'autofill', method: 'POST', path: /^\/api\/autofill\/?$/, limit: 20, windowMs: 10 * MIN },
   // Each summary may cost money; the per-business hourly and monthly caps in ai.ts apply too.
   { name: 'ai', method: 'POST', path: /^\/api\/ai\/summary\/?$/, limit: 60, windowMs: 10 * MIN },
+  { name: 'ai-ask', method: 'POST', path: /^\/api\/ai\/ask\/?$/, limit: 20, windowMs: 10 * MIN },
   { name: 'clear-data', method: 'POST', path: /^\/api\/admin\/reset-data\/?$/, limit: 5, windowMs: HOUR },
 ];
 

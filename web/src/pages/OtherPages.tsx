@@ -1,5 +1,5 @@
 import { TimeOffRulesSettings } from '../components/TimeOffRulesSettings';
-import { AiHelpSettings } from '../components/AiHelp';
+import { AiAsk, AiHelpSettings } from '../components/AiHelp';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -44,6 +44,7 @@ export function ReportsPage() {
         <DownloadButton className="secondary no-print" path="/reports/export/pdf" params={range}>PDF</DownloadButton>
         <DownloadButton className="secondary no-print" path="/reports/export/csv" params={range}>CSV</DownloadButton>
       </div>
+      <AiAsk />
       {tab === 'earnings' && <WorkerEarningsReport week={week} workerId={workerId} onWorker={(id) => go({ tab: 'earnings', worker: id })} />}
       {tab === 'team' && r && (
         <>

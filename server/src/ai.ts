@@ -94,7 +94,7 @@ export function serverAiProblem(env: NodeJS.ProcessEnv = process.env): string | 
   return null;
 }
 
-function client(): AiClient {
+export function aiClient(): AiClient {
   if (testClient) return testClient;
   if (!realClient) {
     // Reads ANTHROPIC_API_KEY. Two quick retries for overloads; the page never waits long.
@@ -180,6 +180,38 @@ export function fingerprint(value: unknown) {
 
 // ---------- one call ----------
 
+/** Tokens and cost of one response (priced by the model that actually answered). */
+export function usedBy(message: BetaMessage, requested: string) {
+  const usage = message.usage as Usage;
+  const model = message.model || requested;
+  return {
+    model,
+    inputTokens: usage.input_tokens ?? 0,
+    outputTokens: usage.output_tokens ?? 0,
+    cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+    costMicros: costMicros(model, usage),
+  };
+}
+
+/** The text blocks of a response, joined. */
+export function textOf(message: BetaMessage) {
+  return message.content
+    .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
+    .map((b) => b.text)
+    .join('');
+}
+
+/** Opus 5.5 can decline a request it misreads as unsafe; the API then retries it on Anthropic's
+ *  recommended fallback model in the same call. Haiku has no server-side fallback. */
+export function withFallback(params: MessageCreateParamsNonStreaming, settings: AiSettings) {
+  if (settings.model === 'opus') {
+    params.betas = ['server-side-fallback-2026-07-01'];
+    params.fallbacks = 'default';
+  }
+  return params;
+}
+
 export interface AiRequest<T> {
   feature: 'SUMMARY' | 'ASK';
   /** Fixed instructions (cached by the API, so keep them identical between calls). */
@@ -199,7 +231,7 @@ export interface AiRequest<T> {
 export type AiResult<T> = { ok: true; value: T; callId: string; model: string } | { ok: false; status: 'REFUSED' | 'INVALID' | 'ERROR'; message: string; callId: string };
 
 /** Words for a failed API call. Never includes the key or the prompt. */
-function describeError(e: unknown) {
+export function describeError(e: unknown) {
   if (e instanceof Anthropic.AuthenticationError) return 'The Claude API key was refused. Check ANTHROPIC_API_KEY in Vercel.';
   if (e instanceof Anthropic.RateLimitError) return 'The Claude API is busy (rate limited). Try again shortly.';
   if (e instanceof Anthropic.APIError) return `The Claude API returned an error (${e.status ?? 'no status'}).`;
@@ -219,12 +251,7 @@ export async function runAi<T>(org: Org, settings: AiSettings, req: AiRequest<T>
     messages: [{ role: 'user', content: req.prompt }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: req.jsonSchema } },
   };
-  // Opus 5.5 can decline a request it misreads as unsafe; the API then retries it on Anthropic's
-  // recommended fallback model in the same call. Haiku has no server-side fallback.
-  if (settings.model === 'opus') {
-    params.betas = ['server-side-fallback-2026-07-01'];
-    params.fallbacks = 'default';
-  }
+  withFallback(params, settings);
 
   const base = {
     organizationId: org.organizationId,
@@ -238,7 +265,7 @@ export async function runAi<T>(org: Org, settings: AiSettings, req: AiRequest<T>
 
   let message: BetaMessage;
   try {
-    message = await client().create(params);
+    message = await aiClient().create(params);
   } catch (e) {
     const error = describeError(e);
     const row = await prisma.aiCall.create({ data: { ...base, model, status: 'ERROR', error } });
@@ -246,19 +273,8 @@ export async function runAi<T>(org: Org, settings: AiSettings, req: AiRequest<T>
     return { ok: false, status: 'ERROR', message: error, callId: row.id };
   }
 
-  const usage = message.usage as Usage;
-  const used = {
-    model: message.model || model,
-    inputTokens: usage.input_tokens ?? 0,
-    outputTokens: usage.output_tokens ?? 0,
-    cacheReadTokens: usage.cache_read_input_tokens ?? 0,
-    cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
-    costMicros: costMicros(message.model || model, usage),
-  };
-  const text = message.content
-    .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
-    .map((b) => b.text)
-    .join('');
+  const used = usedBy(message, model);
+  const text = textOf(message);
 
   // Check the stop reason before reading the answer: a refusal (from every model tried) has none.
   if (message.stop_reason === 'refusal') {

@@ -16,6 +16,7 @@ import {
   serverAiProblem,
 } from '../ai';
 import { cachedSummary, factsFor, makeSummary } from '../aiSummary';
+import { askQuestion } from '../aiAsk';
 
 /** AI help (mounted at /api/ai): the owner's switch, spending, the call log, and request summaries. */
 export const aiRouter = Router();
@@ -133,5 +134,30 @@ aiRouter.post(
     const result = await makeSummary(org, settings, entityType, id, facts);
     if (!result.ok) return res.json({ status: result.status, message: result.message });
     res.json({ status: 'OK', ...result.value, cached: false, model: result.model });
+  }),
+);
+
+const askBody = z.object({ question: z.string().trim().min(3, 'Type a question.').max(500, 'Keep the question under 500 characters.') });
+
+/**
+ * Ask a question in plain words. Claude answers using only read-only lookups run inside this
+ * business. Answers 200 either way: { status: 'OK', answer, lookups } or { status: <why not>, message, lookups }.
+ */
+aiRouter.post(
+  '/ask',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const { question } = askBody.parse(req.body);
+    const settings = await getAiSettings(org);
+    try {
+      await assertAiReady(org, settings);
+    } catch (e) {
+      if (e instanceof AiUnavailable) return res.json({ status: e.reason, message: e.message, lookups: [] });
+      throw e;
+    }
+    const result = await askQuestion(org, settings, question, org.email);
+    const lookups = result.lookups.map((l) => ({ label: l.label, input: l.input, ok: l.ok }));
+    if (!result.ok) return res.json({ status: result.status, message: result.message, lookups });
+    res.json({ status: 'OK', answer: result.answer, lookups, model: result.model });
   }),
 );

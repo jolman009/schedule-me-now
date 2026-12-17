@@ -47,6 +47,129 @@ export function useAiOn() {
   return !!q.data && !q.data.serverProblem && q.data.settings.enabled;
 }
 
+const EXAMPLES = ['Who worked the most overtime last month?', 'Who is off next Friday?', 'Which shifts next week still have open spots?'];
+
+interface AskLookup {
+  label: string;
+  input: { from?: string; to?: string; worker?: string | null } & Record<string, unknown>;
+  ok: boolean;
+}
+type AskReply = { status: 'OK'; answer: string; lookups: AskLookup[] } | { status: string; message: string; lookups: AskLookup[] };
+
+const shortDay = (d: string) => {
+  const dt = localDay(d);
+  return dt.isValid ? dt.toFormat('LLL d') : d;
+};
+function lookupText(l: AskLookup) {
+  const parts: string[] = [];
+  if (l.input.from && l.input.to) parts.push(l.input.from === l.input.to ? shortDay(l.input.from) : `${shortDay(l.input.from)} – ${shortDay(l.input.to)}`);
+  if (l.input.worker) parts.push(String(l.input.worker));
+  return `${l.label}${parts.length ? ` (${parts.join(', ')})` : ''}${l.ok ? '' : ' – failed'}`;
+}
+
+/**
+ * Reports → Ask: a question in plain words, answered by AI from read-only lookups of this business's
+ * schedule. Shows which lookups it used. Nothing shows when AI help is off.
+ */
+export function AiAsk() {
+  const on = useAiOn();
+  const qc = useQueryClient();
+  const [question, setQuestion] = useState('');
+  const [asked, setAsked] = useState('');
+  const [reply, setReply] = useState<AskReply | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!on) return null;
+
+  const ask = async (text: string) => {
+    const qText = text.trim();
+    if (qText.length < 3 || busy) return;
+    setBusy(true);
+    setError('');
+    setReply(null);
+    setAsked(qText);
+    try {
+      setReply(await api<AskReply>('/ai/ask', { method: 'POST', json: { question: qText } }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      void qc.invalidateQueries({ queryKey: AI_STATUS_KEY });
+      void qc.invalidateQueries({ queryKey: ['ai-calls'] });
+    }
+  };
+
+  return (
+    <section className="card ai-ask no-print" aria-labelledby="ask-h">
+      <h2 id="ask-h" style={{ marginTop: 0 }}>
+        Ask in plain words
+      </h2>
+      <form
+        className="ai-ask-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(question);
+        }}
+      >
+        <label htmlFor="ask-q" className="sr-only">
+          Your question
+        </label>
+        <input
+          id="ask-q"
+          value={question}
+          maxLength={500}
+          placeholder="Who worked the most overtime last month?"
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+        <button type="submit" disabled={busy || question.trim().length < 3}>
+          {busy ? 'Looking…' : 'Ask'}
+        </button>
+      </form>
+      <div className="ai-examples">
+        <span className="muted small">Try:</span>
+        {EXAMPLES.map((x) => (
+          <button
+            key={x}
+            type="button"
+            className="secondary small"
+            disabled={busy}
+            onClick={() => {
+              setQuestion(x);
+              void ask(x);
+            }}
+          >
+            {x}
+          </button>
+        ))}
+      </div>
+      {busy && (
+        <p className="muted" role="status">
+          Looking it up…
+        </p>
+      )}
+      {error && <p className="issue error">{error}</p>}
+      {reply && (
+        <div className="ai-summary" aria-live="polite">
+          <p className="muted small" style={{ margin: 0 }}>
+            {asked}
+          </p>
+          {reply.status === 'OK' && 'answer' in reply ? (
+            <p className="ai-answer">{reply.answer}</p>
+          ) : (
+            <p className="ai-answer">Couldn’t answer: {'message' in reply ? reply.message : 'try again later.'}</p>
+          )}
+          {reply.lookups.length > 0 && <p className="muted small" style={{ margin: 0 }}>Looked up: {reply.lookups.map(lookupText).join('; ')}</p>}
+          {reply.status === 'OK' && (
+            <p className="muted small" style={{ margin: 0 }}>
+              Written by AI from your schedule data. Check important numbers in the reports.
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 const money = (n: number) => `$${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
 
 type SummaryReply = { status: 'OK'; summary: string; points: string[]; cached: boolean } | { status: string; message: string };
@@ -135,14 +258,16 @@ export function AiHelpSettings() {
       <section className="card" style={{ maxWidth: 640 }} aria-labelledby="ai-h">
         <p style={{ marginTop: 0 }}>
           When it’s on, each time-off and shift request on <strong>Needs attention</strong> gets a short summary: the shifts it affects, whether a
-          shift would be short, who could cover, and any time-off rule warnings. It never decides or changes anything.
+          shift would be short, who could cover, and any time-off rule warnings. The <strong>Reports</strong> page also gets an{' '}
+          <strong>Ask</strong> box for questions like “Who worked the most overtime last month?”. AI never decides or changes anything.
         </p>
         {q.data.serverProblem && <p className="issue warning">{q.data.serverProblem}</p>}
 
         <h3>What is sent</h3>
         <p className="muted" style={{ marginTop: 0 }}>
-          Worker names, shift names and times, request dates and types, and the notes on requests are sent to Anthropic’s Claude API to write the
-          summary. Email addresses and phone numbers are never sent. Every call is listed below with exactly what was sent, and kept for{' '}
+          Worker names, shift names and times, hours, request dates and types, the notes on requests and time off, and (for questions about it)
+          the activity log are sent to Anthropic’s Claude API. For a question, only what the AI looks up to answer it is sent. Email addresses
+          and phone numbers are never sent. Every call is listed below with exactly what was sent, and kept for{' '}
           {q.data.limits.keepDays} days.
         </p>
 

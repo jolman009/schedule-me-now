@@ -112,6 +112,7 @@ header; both apps show the message. The rules are in `server/src/rateLimit.ts`.
 | Time-off requests, shift requests, call-outs (worker app) | 20 per 10 minutes |
 | Exports (CSV, calendar, PDF, Download all data) | 30 per 10 minutes |
 | AI request summaries | 60 per 10 minutes (plus each business's 120 AI calls an hour and monthly spending cap) |
+| AI questions (Ask) | 20 per 10 minutes (plus the same business limits) |
 | Clear all data | 5 an hour |
 
 Calls that work without signing in (`/api/health`, `/api/public-config`) are cheap and not
@@ -163,3 +164,8 @@ emails or phone numbers). It needs `ANTHROPIC_API_KEY` in Vercel.
   cost, and shown under Settings → AI help. Rows older than 30 days are deleted. Prompts never go
   to the server logs. Clear all data deletes them; Download all data includes them.
 - **Nothing waits on AI:** when it is off, over the cap or failing, pages show the plain request.
+- **Ask (Reports page):** a question in plain words. The model never writes database queries: it
+  may only call five read-only lookups that the server runs inside the signed-in business
+  (workers, shifts, hours by worker, time off, activity log), at most 6 per question and 93 days
+  per lookup. Hours come from the same weekly report as the Reports page. The answer lists the
+  lookups used, and the call log keeps the question, each lookup with its result, and the answer.
