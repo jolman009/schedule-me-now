@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { fmt } from '../time';
 import { actionText, type ActivityEntry } from '../components/History';
+import { useStackLabels } from '../components/stackTable';
 
 interface Options {
   people: { id: string; name: string; role: 'Admin' | 'Worker' }[];
@@ -22,6 +23,8 @@ export function ActivityLog() {
   const f = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? ''])) as Record<(typeof FILTER_KEYS)[number], string>;
   // Typing in the search box waits half a second before asking the server.
   const [words, setWords] = useState(f.q);
+  // Phones: the filters fold away behind a Filters button.
+  const [showFilters, setShowFilters] = useState(false);
   useEffect(() => setWords(f.q), [f.q]);
   useEffect(() => {
     if (words.trim() === f.q) return;
@@ -49,6 +52,7 @@ export function ActivityLog() {
       { replace: true },
     );
   const filtered = FILTER_KEYS.some((k) => f[k]);
+  const activeCount = FILTER_KEYS.filter((k) => f[k]).length;
 
   const options = useQuery({ queryKey: ['audit', 'options'], queryFn: () => api<Options>('/admin/activity/options') });
   const query = new URLSearchParams();
@@ -69,11 +73,22 @@ export function ActivityLog() {
     enabled: !(f.from && f.to && f.to < f.from),
   });
   const entries = log.data?.pages.flatMap((p) => p.entries) ?? [];
+  const tableRef = useStackLabels();
   const badRange = !!f.from && !!f.to && f.to < f.from;
 
   return (
     <>
-      <div className="filters" role="search" aria-label="Filter the Activity log">
+      <button
+        type="button"
+        className="secondary phone-only filters-toggle"
+        aria-expanded={showFilters}
+        aria-controls="activity-filters"
+        onClick={() => setShowFilters((v) => !v)}
+      >
+        {showFilters ? 'Hide filters' : 'Filters'}
+        {activeCount > 0 && <span className="badge">{activeCount} on</span>}
+      </button>
+      <div id="activity-filters" className={`filters collapsible${showFilters ? ' open' : ''}`} role="search" aria-label="Filter the Activity log">
         <label>
           Who
           <select value={f.who} onChange={(e) => set('who', e.target.value)}>
@@ -114,7 +129,7 @@ export function ActivityLog() {
 
       {entries.length > 0 && (
         <div className="table-wrap">
-          <table>
+          <table className="stack" ref={tableRef}>
             <thead>
               <tr><th>When</th><th>Who</th><th>Change</th><th>Details</th></tr>
             </thead>

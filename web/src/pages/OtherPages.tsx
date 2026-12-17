@@ -13,6 +13,7 @@ import { WeekStartSelect } from '../components/WeekStartSelect';
 import { WorkerEarningsReport } from './EarningsReport';
 import { ActivityLog } from './ActivityLog';
 import { DownloadButton, errorText, useUi } from '../components/ui';
+import { useStackLabels } from '../components/stackTable';
 
 // ---------- Reports ----------
 interface WeeklyReport {
@@ -30,6 +31,7 @@ export function ReportsPage() {
     setParams({ week, ...(tab === 'earnings' ? { tab } : {}), ...(workerId ? { worker: workerId } : {}), ...p });
   const q = useQuery({ queryKey: ['report', week], queryFn: () => api<WeeklyReport>(`/reports/weekly?week=${week}`), enabled: tab === 'team' });
   const r = q.data;
+  const reportRef = useStackLabels();
   const range = scheduleWeekRange(week);
   return (
     <>
@@ -48,7 +50,7 @@ export function ReportsPage() {
       {tab === 'earnings' && <WorkerEarningsReport week={week} workerId={workerId} onWorker={(id) => go({ tab: 'earnings', worker: id })} />}
       {tab === 'team' && r && (
         <>
-          <div className="grid-2" style={{ marginBottom: 16 }}>
+          <div className="grid-2 stat-grid" style={{ marginBottom: 16 }}>
             <div className="card"><div className="muted">Coverage (target 100%)</div><div className={`coverage-pct ${r.fullyCovered ? 'full' : 'partial'}`}>{r.coveragePct}% coverage</div></div>
             <div className="card"><div className="muted">Open shifts</div><strong style={{ fontSize: '1.4rem' }}>{r.openShifts}</strong></div>
             <div className="card"><div className="muted">Early-start hours ({EARLY_START_LABEL})</div><strong style={{ fontSize: '1.4rem' }}>{r.totalEarlyStartHours}h</strong></div>
@@ -63,7 +65,7 @@ export function ReportsPage() {
             <div className="gap-alert" role="alert"><span className="gap-word">GAP</span><ul>{r.gaps.map((g) => <li key={g.start}>{g.label.replace(/^GAP /, '')} ({hours(g.minutes)})</li>)}</ul></div>
           )}
           <div className="table-wrap">
-            <table>
+            <table className="stack" ref={reportRef}>
               <thead><tr><th>Worker</th><th>Shifts</th><th>Hours</th><th>Max</th><th>Overtime (&gt;40h)</th><th>Holiday hours</th><th>Paid at 1.5×</th><th>Earnings</th><th>Early-start hours</th><th>Risk</th></tr></thead>
               <tbody>
                 {r.workers.map((w) => (

@@ -1,7 +1,7 @@
 import { EARLY_START_LABEL } from '@shift/core';
 import type { Coverage } from '../types';
 import { DateTime } from 'luxon';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { fmt, fmtRange, getWeekStart, hours, inTz } from '../time';
 
 /**
@@ -96,6 +96,9 @@ export function UnderstaffedAlerts({ coverage }: { coverage: Coverage }) {
 
 /** Horizontal timeline: green = covered, purple stripes = handoff overlap, red = gap, grey = closed. */
 export function CoverageTimeline({ coverage }: { coverage: Coverage }) {
+  // Phones: the bar and legend are folded away until asked for; the % and any GAP warnings stay visible.
+  const [details, setDetails] = useState(false);
+  const detailsId = useId();
   const total = coverage.windowEnd - coverage.windowStart;
   const pct = (t: number) => ((t - coverage.windowStart) / total) * 100;
   const ticks: number[] = [];
@@ -117,7 +120,17 @@ export function CoverageTimeline({ coverage }: { coverage: Coverage }) {
           {fmtRange(coverage.windowStart, coverage.windowEnd)} · target 100%
           {coverage.fullyCovered ? (coverage.coverageMode === 'custom' ? ' · ✓ staffed every open minute' : ' · ✓ site staffed every minute') : ''}
         </span>
+        <button
+          type="button"
+          className="secondary small phone-only"
+          aria-expanded={details}
+          aria-controls={detailsId}
+          onClick={() => setDetails((d) => !d)}
+        >
+          {details ? 'Hide coverage details' : 'Coverage details'}
+        </button>
       </div>
+      <div id={detailsId} className={`cov-details${details ? ' open' : ''}`}>
       <div className="timeline" role="img" aria-label={`Coverage timeline: ${coverage.coveragePct}% covered, ${coverage.gaps.length} gaps`}>
         {(coverage.closed ?? []).map((c) => (
           <div
@@ -157,6 +170,7 @@ export function CoverageTimeline({ coverage }: { coverage: Coverage }) {
         <span><i style={{ background: 'repeating-linear-gradient(45deg,#15803d 0 4px,#6d28d9 4px 8px)' }} />2+ on site (planned handoff)</span>
         <span><i style={{ background: 'repeating-linear-gradient(45deg,#b91c1c 0 4px,#fff 4px 6px)' }} />GAP — nobody on site</span>
         {coverage.closed?.length > 0 && <span><i className="closed-swatch" />Closed (outside coverage hours)</span>}
+      </div>
       </div>
     </div>
   );

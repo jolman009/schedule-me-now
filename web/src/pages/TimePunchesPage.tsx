@@ -7,6 +7,7 @@ import { api } from '../api';
 import { PunchFixDialog, type FixableSession } from '../components/PunchFixDialog';
 import { HistoryButton } from '../components/History';
 import { addDays, calendarWeekRange, currentWeekStart, fmt, fmtTime, getTz, hours, weekStartOf } from '../time';
+import { useStackLabels } from '../components/stackTable';
 
 /** One clock-in → clock-out from the worker app, as GET /api/punches returns it. */
 interface PunchSession {
@@ -59,6 +60,7 @@ export function TimePunchesPage() {
   // null = closed; { session: null } = adding a clock-in.
   const [fixing, setFixing] = useState<{ session: FixableSession | null; suggestedClockOut?: string | null } | null>(null);
   const forgotten = sessions.filter((s) => looksForgotten(s)).length;
+  const tableRef = useStackLabels();
   return (
     <>
       <div className="toolbar">
@@ -80,7 +82,7 @@ export function TimePunchesPage() {
       {q.isSuccess && sessions.length === 0 && <p>No one clocked in this week.</p>}
       {sessions.length > 0 && (
         <div className="table-wrap">
-          <table>
+          <table className="stack" ref={tableRef}>
             <thead>
               <tr><th>Worker</th><th>Shift</th><th>Clocked in</th><th>Clocked out</th><th>Worked</th><th>Breaks</th><th><span className="sr-only">Actions</span></th></tr>
             </thead>

@@ -5,6 +5,7 @@ import { api } from '../api';
 import { fmt, fmtTime } from '../time';
 import { HistoryButton } from '../components/History';
 import { Link } from 'react-router-dom';
+import { useStackLabels } from '../components/stackTable';
 
 type Status = 'PENDING' | 'APPROVED' | 'DENIED' | 'CANCELLED';
 
@@ -101,6 +102,7 @@ export function TimeOffPage() {
   const requests = q.data?.requests ?? [];
   const pending = requests.filter((r) => r.status === 'PENDING');
   const decided = requests.filter((r) => r.status !== 'PENDING');
+  const decidedRef = useStackLabels();
 
   return (
     <>
@@ -161,7 +163,7 @@ export function TimeOffPage() {
         <>
           <h2>Recent decisions</h2>
           <div className="table-wrap">
-            <table>
+            <table className="stack" ref={decidedRef}>
               <thead>
                 <tr><th>Worker</th><th>Type</th><th>Dates</th><th>Status</th><th>Decided</th><th><span className="sr-only">History</span></th></tr>
               </thead>

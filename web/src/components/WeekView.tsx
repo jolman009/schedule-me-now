@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { EARLY_START_LABEL, DaySegment, formatMoney, layoutLanes } from '@shift/core';
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
-import { addDays, dstDayLabel, fmtRange, hours, inTz, localDay, splitByLocalDay, todayLocal } from '../time';
+import { addDays, dstDayLabel, fmtRange, fmtTime, hours, inTz, localDay, splitByLocalDay, todayLocal } from '../time';
 
 interface Props {
   weekStart: string;
@@ -195,11 +195,16 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onDropWorke
                       onClick={() => onOpenShift(s)}
                       aria-label={shiftAriaLabel(s, p)}
                     >
-                      <strong>{isOpen(s) ? 'OPEN — unfilled' : assigned.map((a) => a.worker.name).join(', ')}</strong>
-                      &nbsp;· {s.name}: {fmtRange(new Date(s.startUtc), new Date(s.endUtc))}
-                      {p.continuesFromPrevDay && ' (continued from previous day)'}
-                      {p.continuesToNextDay && ' (continues to next day)'}
-                      {!p.continuesFromPrevDay && <ShiftPay shift={s} />}
+                      <span className="agenda-time">
+                        {fmtTime(s.startUtc)} – {fmtTime(s.endUtc)}
+                        {p.continuesFromPrevDay && <span className="agenda-note"> from the day before</span>}
+                        {p.continuesToNextDay && <span className="agenda-note"> next day</span>}
+                      </span>
+                      <strong className="agenda-who">{isOpen(s) ? 'OPEN — unfilled' : assigned.map((a) => a.worker.name).join(', ')}</strong>
+                      <span className="agenda-shift">
+                        {s.name}
+                        {!p.continuesFromPrevDay && <ShiftPay shift={s} />}
+                      </span>
                     </button>
                   </div>
                 );
