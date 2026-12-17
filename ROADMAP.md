@@ -47,6 +47,7 @@ Schedule Me Now already covers copying a week (generate from templates), open sh
 
 ## Done
 
+- **Download all data (Dec 2026).** Admins can download everything the business has as one zip (a complete JSON copy plus spreadsheet files), which is the backup on the Supabase Free plan. **Clear all data** offers the download first. CI now fails if the database schema changes without a migration. See [docs/environment.md](docs/environment.md).
 - **Rate limits and input limits (Dec 2026).** Per-person limits on creating a business, invitation and reset emails, clock taps, worker requests, exports and clearing data ("Too many tries. Please wait …"). Every text field has a maximum length, validation errors name the field, and every response carries standard security headers. See [docs/environment.md](docs/environment.md).
 - **Request logs and error refs (Dec 2026).** One JSON log line per API call with ids, status and timing (never names or emails), an `X-Request-Id` header on every response, and server errors show "Something went wrong (ref …)" so a reported problem can be found in Vercel's logs. See the Logs section of [docs/environment.md](docs/environment.md).
 - **Settings check (Dec 2026).** The server checks its settings when it starts and stops with a message naming any that is missing or malformed (including a secret key put where the browser key goes). Every setting is listed in [docs/environment.md](docs/environment.md), and `/api/health?db=1` also checks the database answers.

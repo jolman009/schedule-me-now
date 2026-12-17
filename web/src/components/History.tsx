@@ -72,6 +72,8 @@ const ACTION_TEXT: Record<string, string> = {
   'holiday.remove': 'Holiday removed',
   'position.create': 'Position added',
   'position.update': 'Position changed',
+  'data.export': 'Downloaded all data',
+  'data.reset': 'Started fresh (removed all workers and schedules)',
 };
 export const actionText = (action: string) => ACTION_TEXT[action] ?? action;
 

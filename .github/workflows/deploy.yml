@@ -54,6 +54,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # Fails if schema.prisma was changed without a matching migration
+      # (the live database would then be missing columns the code expects).
+      - name: Check migrations match the schema
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c 'CREATE DATABASE shifts_shadow'
+          npx -w server prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url postgresql://postgres:postgres@localhost:5432/shifts_shadow \
+            --exit-code
       - run: npm test
       - run: npm run build
 

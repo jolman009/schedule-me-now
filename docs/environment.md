@@ -108,7 +108,7 @@ header; both apps show the message. The rules are in `server/src/rateLimit.ts`.
 | Invitations and password-reset emails, adding admins | 30 an hour |
 | Clock taps (worker app) | 12 a minute |
 | Time-off requests, shift requests, call-outs (worker app) | 20 per 10 minutes |
-| Exports (CSV, calendar, PDF) | 30 per 10 minutes |
+| Exports (CSV, calendar, PDF, Download all data) | 30 per 10 minutes |
 | Clear all data | 5 an hour |
 
 Calls that work without signing in (`/api/health`, `/api/public-config`) are cheap and not
@@ -121,3 +121,26 @@ other sites), `X-Content-Type-Options: nosniff`, `Referrer-Policy:
 strict-origin-when-cross-origin`, a `Permissions-Policy` turning off camera, microphone and
 location, and HSTS in production. Every text field has a maximum length; going over gets a
 message naming the field, e.g. "Notes is too long (at most 1000 characters)."
+
+## Backups and Download all data
+
+On the Supabase Free plan there are no point-in-time restores, so the app's own copy is the
+backup. On the **Admins** page, **Download all data** gives any admin one zip file:
+
+- `export.json`: every record the business has (workers, availability, pay rates, positions,
+  templates, shifts and assignments, time off, shift requests, clock-ins, holidays, settings,
+  alerts and the Activity log), with a count per table. Password hashes are never included.
+- `workers.csv`, `shifts.csv`, `time-off.csv`, `time-punches.csv`, `shift-requests.csv` to open
+  in a spreadsheet. Cells that start with `=`, `+`, `-` or `@` get a leading `'` so a
+  spreadsheet can't run them as formulas.
+- `README.txt` saying what each file is and which time zone the times use.
+
+The file holds people's names, phone numbers and emails, so keep it somewhere private. Each
+download is recorded in the Activity log. **Clear all data** now offers the download before
+anything is removed.
+
+## Migration check
+
+CI fails if `server/prisma/schema.prisma` changes without a matching migration in
+`server/prisma/migrations` (it builds a throwaway database from the migrations and compares).
+To fix it, create the migration with `npm -w server run db:migrate:new -- --name <what>`.

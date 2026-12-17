@@ -41,7 +41,7 @@ export const RULES: Rule[] = [
     limit: 20,
     windowMs: 10 * MIN,
   },
-  { name: 'exports', method: 'GET', path: /^\/api\/reports\/(.+\/)?export\//, limit: 30, windowMs: 10 * MIN },
+  { name: 'exports', method: 'GET', path: /^\/api\/(reports\/(.+\/)?export\/|admin\/export\/?$)/, limit: 30, windowMs: 10 * MIN },
   { name: 'clear-data', method: 'POST', path: /^\/api\/admin\/reset-data\/?$/, limit: 5, windowMs: HOUR },
 ];
 

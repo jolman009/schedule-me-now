@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api';
+import { api, downloadFile } from '../api';
 import { fmt } from '../time';
 import { Modal, errorText, useUi } from '../components/ui';
 
@@ -96,6 +96,7 @@ export function AdminsPage() {
         </table>
       </div>
 
+      <DownloadAllData />
       <StartFresh />
 
       {creating && <CreateAdminDialog onClose={() => setCreating(false)} />}
@@ -241,6 +242,47 @@ interface DataSummary {
 const CONFIRM_PHRASE = 'DELETE ALL DATA';
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
+/** Download everything the business has in one zip file (its backup). */
+function useDownloadAll() {
+  const { toast } = useUi();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await downloadFile('/admin/export', {});
+      setDone(true);
+      toast('success', 'Downloaded. Keep the file somewhere safe: it holds personal details.');
+      qc.invalidateQueries({ queryKey: ['audit'] });
+    } catch (e) {
+      toast('error', errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { run, busy, done };
+}
+
+function DownloadAllData() {
+  const { run, busy } = useDownloadAll();
+  return (
+    <section className="card" style={{ marginTop: 24 }} aria-labelledby="download-all-h">
+      <h2 id="download-all-h" style={{ marginTop: 0 }}>Download all data</h2>
+      <p>
+        One zip file with everything this business has: workers, shifts, time off, clock punches, shift requests,
+        settings and the activity log. It has a complete copy (<code>export.json</code>) plus spreadsheet files for
+        the main lists.
+      </p>
+      <p className="muted">
+        This is your backup: the database plan in use doesn’t keep copies we can restore. Download it regularly
+        and keep it somewhere safe, since it holds names, phone numbers, emails and pay rates.
+      </p>
+      <button onClick={run} disabled={busy}>{busy ? 'Preparing…' : 'Download all data'}</button>
+    </section>
+  );
+}
+
 /** Remove all workers and schedules (e.g. the demo data) so the site starts empty. */
 function StartFresh() {
   const qc = useQueryClient();
@@ -249,6 +291,7 @@ function StartFresh() {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
+  const backup = useDownloadAll();
   const d = summary.data;
   if (!d) return null;
   const empty = d.workers === 0 && d.shifts === 0 && !d.demoAdminWillBeRemoved;
@@ -305,6 +348,18 @@ function StartFresh() {
             <button className="danger" onClick={() => setOpen(true)}>Start fresh…</button>
           ) : (
             <div>
+              <p className={backup.done ? undefined : 'issue warning'} role="status">
+                {backup.done ? (
+                  <>Copy downloaded. </>
+                ) : (
+                  <>
+                    <strong>Download a copy first?</strong> Once removed, these records can’t be brought back.{' '}
+                  </>
+                )}
+                <button className="secondary" onClick={backup.run} disabled={backup.busy}>
+                  {backup.busy ? 'Preparing…' : backup.done ? 'Download again' : 'Download all data'}
+                </button>
+              </p>
               <label htmlFor="sf-confirm">
                 This can't be undone. Type <code>{CONFIRM_PHRASE}</code> to confirm.
               </label>

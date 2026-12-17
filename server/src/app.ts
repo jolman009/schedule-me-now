@@ -17,6 +17,7 @@ import { myAlertsRouter, myProfileRouter } from './routes/selfService';
 import { myShiftActionsRouter, shiftRequestsRouter } from './routes/shiftRequests';
 import { attentionRouter } from './routes/attention';
 import { activityRouter } from './routes/activity';
+import { exportAllRouter } from './routes/exportAll';
 
 /** Standard protections on every response. */
 const securityHeaders: express.RequestHandler = (_req, res, next) => {
@@ -70,6 +71,7 @@ export function createApp() {
   app.use('/api/templates', templatesRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/admin/activity', activityRouter);
+  app.use('/api/admin/export', exportAllRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/punches', punchesRouter);
   app.use('/api/time-off', timeOffRouter);

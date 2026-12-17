@@ -159,6 +159,7 @@ A call-out is always allowed, because it's a fact rather than a choice. It reope
 | `GET /reports/weekly?week=` | Hours per worker, overtime risk, early-start hours, coverage % |
 | `GET /reports/export/{csv,ics,pdf}?from&to` | Exports (workers only get their own) |
 | `GET /admin/audit`, `GET /admin/notifications`, `GET/PUT /admin/settings` | Audit log, notification log, rules |
+| `GET /admin/export` | Download all data: one zip with a JSON copy and spreadsheet files |
 
 ---
 
