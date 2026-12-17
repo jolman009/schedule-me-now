@@ -57,7 +57,11 @@ export function AlertsPage() {
     });
   const test = () =>
     run(async () => {
-      await sendTestAlert();
+      if ((await sendTestAlert()) === 'expired') {
+        setState('off');
+        toast('warning', 'Alerts had stopped working on this device. Tap “Turn on alerts” to set them up again.');
+        return;
+      }
       toast('success', 'Test alert sent. It should appear in a few seconds.');
     });
 

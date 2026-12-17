@@ -77,10 +77,10 @@ function sender(): PushSender | null {
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-/** Send one message to these subscriptions. Gone devices are removed. Never throws. */
-async function sendToSubscriptions(subs: { id: string; endpoint: string; p256dh: string; auth: string }[], msg: PushMessage) {
+/** Send one message to these subscriptions. Gone devices are removed. Never throws. Returns how many were removed. */
+async function sendToSubscriptions(subs: { id: string; endpoint: string; p256dh: string; auth: string }[], msg: PushMessage): Promise<number> {
   const send = sender();
-  if (!send || subs.length === 0) return;
+  if (!send || subs.length === 0) return 0;
   const payload = JSON.stringify({
     title: clip(msg.title, 120),
     body: clip(msg.body, MAX_BODY),
@@ -97,8 +97,10 @@ async function sendToSubscriptions(subs: { id: string; endpoint: string; p256dh:
     } catch (e) {
       const status = (e as { statusCode?: number }).statusCode;
       // 404/410: the device unsubscribed or the browser was reset. It will never accept alerts again.
-      if (status === 404 || status === 410) gone.push(s.id);
-      else log.warn('push alert not delivered', { status: status ?? 'error', subscriptionId: s.id });
+      if (status === 404 || status === 410) {
+        gone.push(s.id);
+        log.info('push device removed: the push service no longer accepts it', { status, subscriptionId: s.id });
+      } else log.warn('push alert not delivered', { status: status ?? 'error', subscriptionId: s.id });
     }
   });
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, SEND_TIMEOUT_MS + 500).unref?.());
@@ -109,6 +111,7 @@ async function sendToSubscriptions(subs: { id: string; endpoint: string; p256dh:
   } catch (e) {
     log.warn('push bookkeeping failed', { error: (e as Error).message.slice(0, 200) });
   }
+  return gone.length;
 }
 
 /** Alert a worker's phones (Stratos app). Only call when their Notifications switch is on. */
@@ -139,12 +142,13 @@ export async function pushToAdmins(organizationId: string, msg: PushMessage) {
   }
 }
 
-/** A test alert to one person's devices in one app (the "Send a test alert" button). */
+/** A test alert to one person's devices in one app (the "Send a test alert" button). Says how many devices it
+ * tried and how many the push service rejected for good (those are removed). */
 export async function pushToUser(userId: string, app: PushApp, msg: PushMessage) {
   const subs = await prisma.pushSubscription.findMany({
     where: { userId, app },
     select: { id: true, endpoint: true, p256dh: true, auth: true },
   });
-  await sendToSubscriptions(subs, msg);
-  return subs.length;
+  const removed = await sendToSubscriptions(subs, msg);
+  return { devices: subs.length, removed };
 }

@@ -94,7 +94,7 @@ pushRouter.post(
     requireConfigured();
     const { app } = z.object({ app: appSchema }).parse(req.body);
     checkApp(req, app);
-    const devices = await pushToUser(req.user!.id, app, {
+    const { devices, removed } = await pushToUser(req.user!.id, app, {
       title: 'Test alert',
       body: 'Alerts are working on this device.',
       url: '/',
@@ -102,6 +102,10 @@ pushRouter.post(
       kind: 'TEST',
     });
     if (!devices) throw new HttpError(409, 'Turn alerts on for this device first.', { code: 'NO_DEVICES' });
+    // Every device was rejected by its push service (e.g. the browser reset its registration): nothing arrived.
+    if (removed === devices) {
+      throw new HttpError(409, 'This device’s alert registration expired. Turn alerts on again.', { code: 'DEVICE_GONE' });
+    }
     res.json({ ok: true, devices });
   }),
 );

@@ -203,6 +203,20 @@ describe('who gets which alert', () => {
     expect(none.status).toBe(403);
   });
 
+  it('a test alert says so when the push service rejected the device, then asks to turn alerts on', async () => {
+    recorder();
+    answers.set(sub('wren-phone').endpoint, 410);
+    const gone = await request(app).post('/api/push/test').set(as(worker)).send({ app: 'worker' });
+    expect(gone.status).toBe(409);
+    expect(gone.body.code).toBe('DEVICE_GONE');
+    expect(await prisma.pushSubscription.count({ where: { endpoint: sub('wren-phone').endpoint } })).toBe(0);
+    const none = await request(app).post('/api/push/test').set(as(worker)).send({ app: 'worker' });
+    expect(none.status).toBe(409);
+    expect(none.body.code).toBe('NO_DEVICES');
+    answers.delete(sub('wren-phone').endpoint);
+    await subscribe(worker, 'worker', sub('wren-phone'));
+  });
+
   it('removes a business’s devices when the business is deleted', async () => {
     expect(await prisma.pushSubscription.count({ where: { organizationId: rivalOrgId } })).toBeGreaterThan(0);
     await prisma.organization.delete({ where: { id: rivalOrgId } });

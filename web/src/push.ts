@@ -5,7 +5,7 @@
  * person allows alerts; we send it to the server, which then alerts this device about new
  * requests, call-outs and open shifts. The service worker (public/sw.js) shows them.
  */
-import { api } from './api';
+import { api, ApiError } from './api';
 
 const APP = 'admin';
 
@@ -118,7 +118,19 @@ export async function resyncPush(): Promise<void> {
   if (sub) await save(sub).catch(() => {});
 }
 
-export async function sendTestAlert(): Promise<number> {
-  const { devices } = await api<{ devices: number }>('/push/test', { method: 'POST', json: { app: APP } });
-  return devices;
+/**
+ * 'expired': the server has no working registration for this device (its push service rejected it, or
+ * it was removed). The browser's copy is useless then, so it's dropped: "Turn on alerts" makes a fresh one.
+ */
+export async function sendTestAlert(): Promise<'sent' | 'expired'> {
+  try {
+    await api('/push/test', { method: 'POST', json: { app: APP } });
+    return 'sent';
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) {
+      await turnOff();
+      return 'expired';
+    }
+    throw e;
+  }
 }
