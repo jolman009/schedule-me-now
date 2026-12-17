@@ -127,7 +127,8 @@ export function PrivacyPage() {
         </li>
         <li>
           <strong>On your device:</strong> your browser keeps you signed in and remembers a few display choices (such as
-          which panels you’ve collapsed). We use no advertising or analytics trackers.
+          which panels you’ve collapsed). It also keeps a copy of the app’s own files (code, styles and icons, never your
+          business data) so pages load faster and can show an “offline” notice. We use no advertising or analytics trackers.
         </li>
       </ul>
 

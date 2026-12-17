@@ -108,6 +108,16 @@ function Shell() {
   );
 }
 
+// The service worker keeps the app's own files for fast repeat visits and shows an offline page
+// when there's no connection. Only in production builds, so local development always loads fresh code.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Not fatal: the app works the same without it.
+    });
+  });
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
