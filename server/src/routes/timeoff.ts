@@ -4,6 +4,7 @@ import type { TimeOff } from '@prisma/client';
 import { addDays, fmtRange, localWallToUtc } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor, type AuthUser } from '../infra';
 import { todayIn } from '../schedule';
+import { datesOf, getTimeOffRules, leaveBalances, recordsByWorker, thisYear, toRecord, warningsFor } from '../timeOffRules';
 import { addAlert, notifyAdmins } from '../notify';
 
 /**
@@ -22,15 +23,6 @@ const DAY = 86_400_000;
 const MAX_DAYS = 60;
 
 const LABEL: Record<string, string> = { VACATION: 'Vacation', SICK: 'Sick leave', PERSONAL: 'Personal', BEREAVEMENT: 'Bereavement', OTHER: 'Time off' };
-
-/** The local dates a time-off row covers, for rows an admin added with exact times. */
-function datesOf(t: TimeOff, tz: string) {
-  const local = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: tz });
-  return {
-    startDate: t.startDate ?? local(t.startUtc),
-    endDate: t.endDate ?? local(new Date(t.endUtc.getTime() - 1)),
-  };
-}
 
 /** Admin names by email, so the worker sees who decided. */
 async function adminNames(orgId: string, emails: (string | null)[]) {
@@ -85,13 +77,23 @@ myTimeOffRouter.get(
     });
     const names = await adminNames(org.organizationId, rows.map((r) => r.decidedByEmail));
     const now = Date.now();
+    const rules = await getTimeOffRules(org);
+    const records = rows.filter((r) => r.status === 'PENDING' || r.status === 'APPROVED').map((r) => toRecord(r, org.tz));
     const requests = await Promise.all(
       rows.map(async (r) => ({
         ...view(r, org.tz, names),
         shifts: (r.status === 'PENDING' || r.status === 'APPROVED') && r.endUtc.getTime() > now ? await conflictingShifts(org, r) : [],
+        warnings: r.status === 'PENDING' ? warningsFor(org, rules, toRecord(r, org.tz), records, { you: true }) : [],
       })),
     );
-    res.json({ requests });
+    // The business's rules and my balances this year, so the app shows real numbers.
+    const year = thisYear(org);
+    res.json({
+      requests,
+      rules: { allowances: rules.allowances, noticeDays: rules.noticeDays, countDays: rules.countDays, blackouts: rules.blackouts },
+      year,
+      balances: leaveBalances(rules, records, year),
+    });
   }),
 );
 
@@ -114,7 +116,19 @@ const requestBody = z
   })
   .refine((v) => v.endDate >= v.startDate, { message: 'The end date needs to be on or after the start date.', path: ['endDate'] });
 
-/** Ask for time off. It's PENDING until an admin decides. */
+/** What a request would break (balance, notice, no-time-off dates), before sending it. Saves nothing. */
+myTimeOffRouter.post(
+  '/check',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const workerId = workerOf(req);
+    const body = requestBody.parse(req.body);
+    const [rules, records] = await Promise.all([getTimeOffRules(org), recordsByWorker(org, [workerId])]);
+    res.json({ warnings: warningsFor(org, rules, body, records.get(workerId) ?? [], { you: true }) });
+  }),
+);
+
+/** Ask for time off. It's PENDING until an admin decides. Rule warnings never stop a request. */
 myTimeOffRouter.post(
   '/',
   ah(async (req, res) => {
@@ -164,7 +178,8 @@ myTimeOffRouter.post(
       `${org.name} asked for ${LABEL[t.type].toLowerCase()}, ${fmtRange(startUtc, endUtc, org.tz)}.${body.notes ? ` Note: ${body.notes}` : ''} Review it on the Time off page.`,
       'TIME_OFF',
     );
-    res.status(201).json(view(t, org.tz, new Map()));
+    const [rules, records] = await Promise.all([getTimeOffRules(org), recordsByWorker(org, [workerId])]);
+    res.status(201).json({ ...view(t, org.tz, new Map()), warnings: warningsFor(org, rules, toRecord(t, org.tz), records.get(workerId) ?? [], { you: true }) });
   }),
 );
 
@@ -212,12 +227,21 @@ timeOffRouter.get(
       orderBy: [{ startUtc: 'asc' }],
     });
     const names = await adminNames(org.organizationId, rows.map((r) => r.decidedByEmail));
+    const rules = await getTimeOffRules(org);
+    const records = await recordsByWorker(org, [...new Set(rows.map((r) => r.workerId))]);
     const requests = await Promise.all(
-      rows.map(async (r) => ({
-        ...view(r, org.tz, names),
-        worker: r.worker,
-        conflicts: await conflictingShifts(org, r),
-      })),
+      rows.map(async (r) => {
+        const mine = records.get(r.workerId) ?? [];
+        const rec = toRecord(r, org.tz);
+        const balance = leaveBalances(rules, mine, Number(rec.startDate.slice(0, 4))).find((b) => b.type === r.type) ?? null;
+        return {
+          ...view(r, org.tz, names),
+          worker: r.worker,
+          conflicts: await conflictingShifts(org, r),
+          warnings: r.status === 'PENDING' ? warningsFor(org, rules, rec, mine, { you: false, name: r.worker.name }) : [],
+          balance: balance && balance.allowance != null ? { ...balance, year: Number(rec.startDate.slice(0, 4)) } : null,
+        };
+      }),
     );
     // Pending first (soonest first), then decided ones (most recent decision first).
     requests.sort((a, b) =>
@@ -226,6 +250,31 @@ timeOffRouter.get(
         : (b.decidedAt?.getTime() ?? b.createdAt.getTime()) - (a.decidedAt?.getTime() ?? a.createdAt.getTime()),
     );
     res.json({ requests, pending: requests.filter((r) => r.status === 'PENDING').length });
+  }),
+);
+
+/** Every active worker's balances for a year, for the types that have an allowance. */
+timeOffRouter.get(
+  '/balances',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const { year } = z.object({ year: z.coerce.number().int().min(2000).max(2100).optional() }).parse(req.query);
+    const y = year ?? thisYear(org);
+    const [rules, workers, records] = await Promise.all([
+      getTimeOffRules(org),
+      prisma.worker.findMany({ where: { organizationId: org.organizationId, active: true }, select: { id: true, name: true, color: true }, orderBy: { name: 'asc' } }),
+      recordsByWorker(org),
+    ]);
+    const types = (Object.keys(rules.allowances) as (keyof typeof rules.allowances)[]).filter((t) => rules.allowances[t] != null);
+    res.json({
+      year: y,
+      types,
+      countDays: rules.countDays,
+      workers: workers.map((w) => ({
+        worker: w,
+        balances: leaveBalances(rules, records.get(w.id) ?? [], y).filter((b) => types.includes(b.type)),
+      })),
+    });
   }),
 );
 

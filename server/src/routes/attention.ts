@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { looksForgotten } from '@shift/core';
 import { ah, prisma, requireAuth, requireSupervisor, type AuthUser } from '../infra';
 import { sessionsIn } from './clock';
+import { getTimeOffRules, recordsByWorker, toRecord, warningsFor } from '../timeOffRules';
 
 /**
  * Needs attention: everything waiting for an admin, in one list (mounted at /api/attention).
@@ -32,6 +33,8 @@ async function timeOffWaiting(org: AuthUser) {
     include: { worker: person },
     orderBy: { startUtc: 'asc' },
   });
+  const rules = await getTimeOffRules(org);
+  const records = await recordsByWorker(org, [...new Set(rows.map((r) => r.workerId))]);
   return Promise.all(
     rows.map(async (t) => {
       const local = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: org.tz });
@@ -48,6 +51,8 @@ async function timeOffWaiting(org: AuthUser) {
         notes: t.reason,
         createdAt: t.createdAt,
         conflicts,
+        // Rule warnings (over the allowance, short notice, no-time-off dates). Approving is still allowed.
+        warnings: warningsFor(org, rules, toRecord(t, org.tz), records.get(t.workerId) ?? [], { you: false, name: t.worker.name }),
       };
     }),
   );

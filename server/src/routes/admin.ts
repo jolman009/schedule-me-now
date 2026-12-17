@@ -4,6 +4,7 @@ import { IANAZone } from 'luxon';
 import { usFederalHolidays } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
 import { getRules, saveRules } from '../schedule';
+import { getTimeOffRules, saveTimeOffRules } from '../timeOffRules';
 import { getAuthAdmin, supabaseConfig } from '../supabase';
 import { authAdminHttpError } from './workers';
 
@@ -65,6 +66,43 @@ adminRouter.put(
     const rules = rulesSchema.parse({ ...before, ...req.body });
     await saveRules(org, rules);
     await audit(org, 'settings.update', 'Setting', 'rules', 'Updated validation rules', before, rules);
+    res.json(rules);
+  }),
+);
+
+// ---------- time-off rules (allowances, notice, no-time-off dates) ----------
+const leaveNumbers = (inner: z.ZodTypeAny) =>
+  z.object({ VACATION: inner, SICK: inner, PERSONAL: inner, BEREAVEMENT: inner, OTHER: inner });
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const timeOffRulesSchema = z.object({
+  allowances: leaveNumbers(z.number().int().min(0).max(366).nullable()),
+  noticeDays: leaveNumbers(z.number().int().min(0).max(365)),
+  countDays: z.enum(['all', 'weekdays']),
+  blackouts: z
+    .array(
+      z
+        .object({ start: isoDay, end: isoDay, label: z.string().trim().max(60).default('') })
+        .refine((b) => b.end >= b.start, { message: 'A no-time-off period must end on or after it starts', path: ['end'] }),
+    )
+    .max(50),
+});
+
+adminRouter.get(
+  '/time-off-rules',
+  ah(async (req, res) => {
+    res.json(await getTimeOffRules(req.user!));
+  }),
+);
+
+adminRouter.put(
+  '/time-off-rules',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const before = await getTimeOffRules(org);
+    const rules = timeOffRulesSchema.parse({ ...before, ...req.body }) as Awaited<ReturnType<typeof getTimeOffRules>>;
+    rules.blackouts.sort((a, b) => a.start.localeCompare(b.start));
+    await saveTimeOffRules(org, rules);
+    await audit(org, 'settings.update', 'Setting', 'timeOffRules', 'Updated time-off rules', before, rules);
     res.json(rules);
   }),
 );

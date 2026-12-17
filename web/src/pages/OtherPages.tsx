@@ -1,3 +1,4 @@
+import { TimeOffRulesSettings } from '../components/TimeOffRulesSettings';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -221,6 +222,7 @@ export function SettingsPage() {
         </div>
         <button onClick={save}>Save rules</button>
       </div>
+      <TimeOffRulesSettings />
       <HolidaySettings />
     </>
   );

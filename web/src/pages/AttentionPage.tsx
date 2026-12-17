@@ -14,7 +14,7 @@ export interface Attention {
   /** The menu badge: time off + shift requests + forgotten clock-outs. */
   count: number;
   counts: { timeOff: number; shiftRequests: number; clockOuts: number; openShifts: number };
-  timeOff: { id: string; worker: Person; type: string; startDate: string; endDate: string; notes: string; createdAt: string; conflicts: number }[];
+  timeOff: { id: string; worker: Person; type: string; startDate: string; endDate: string; notes: string; createdAt: string; conflicts: number; warnings?: { code: string; message: string }[] }[];
   shiftRequests: {
     id: string;
     type: 'PICKUP' | 'SWAP';
@@ -152,6 +152,9 @@ export function AttentionPage() {
                   Asked {fmt(t.createdAt)}
                   {t.notes ? ` · “${t.notes}”` : ''}
                 </p>
+                {(t.warnings ?? []).map((w) => (
+                  <p key={w.code + w.message} className="issue warning">{w.message}</p>
+                ))}
                 {t.conflicts > 0 && (
                   <p className="issue warning">
                     {t.worker.name} has {t.conflicts} shift{t.conflicts === 1 ? '' : 's'} during this time. Approving doesn’t remove them.
