@@ -43,6 +43,9 @@ setting's value.
 | `LOG_LEVEL` | No | No | optional | optional | | How much the server logs: `debug`, `info` (default), `warn`, `error` or `silent`. Tests default to `silent`. |
 | `ANTHROPIC_API_KEY` | No | **Yes** | optional | ✓ for AI help | | Claude API key (`sk-ant-…`) from the Claude Console. Without it, AI help is unavailable and everything else works. Each business still has to turn AI help on in Settings. |
 | `AI_DISABLED` | No | No | optional | optional | | `1` turns AI help off for every business, whatever their settings. |
+| `VAPID_PUBLIC_KEY` | No | No | optional | ✓ for push | | Public half of the push alert key pair (`npx web-push generate-vapid-keys`). Sent to browsers that turn alerts on. Without it, phone and desktop alerts are off and everything else works. |
+| `VAPID_PRIVATE_KEY` | No | **Yes** | optional | ✓ for push | | Private half of the same pair. Signs every push alert. Replacing the pair means every device has to turn alerts on again. |
+| `VAPID_SUBJECT` | No | No | optional | optional | | Contact address push services can use about problems: `mailto:…` or an `https://` address. Defaults to `APP_URL`. |
 | `NODE_ENV` | No | No | | set by Dockerfile | | `production` turns on the stricter checks above. Tests set `test`. |
 
 ## Seed (local only)
@@ -115,6 +118,7 @@ header; both apps show the message. The rules are in `server/src/rateLimit.ts`.
 | AI questions (Ask) | 20 per 10 minutes (plus the same business limits) |
 | Clear all data | 5 an hour |
 | Delete this business | 5 an hour |
+| Turning push alerts on, test alerts | 30 per 10 minutes |
 
 Calls that work without signing in (`/api/health`, `/api/public-config`) are cheap and not
 limited. Sign-in itself happens at Supabase, which has its own limits.

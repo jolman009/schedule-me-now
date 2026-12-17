@@ -168,6 +168,18 @@ export function checkSettings(env: Env = process.env): SettingsReport {
   const aiOff = get('AI_DISABLED');
   if (aiOff && aiOff !== '1' && aiOff !== '0') warnings.push('AI_DISABLED should be 1 (AI off for every business) or unset.');
 
+  // ---- Push alerts (optional) ----
+  // Without the key pair, phone and desktop alerts are unavailable; in-app alerts still work.
+  const vapidPublic = get('VAPID_PUBLIC_KEY');
+  const vapidPrivate = get('VAPID_PRIVATE_KEY');
+  if (!!vapidPublic !== !!vapidPrivate) {
+    warnings.push('Set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither. Push alerts are off until both are set.');
+  }
+  const vapidSubject = get('VAPID_SUBJECT');
+  if (vapidSubject && !/^(mailto:|https:\/\/)/.test(vapidSubject)) {
+    warnings.push('VAPID_SUBJECT should start with mailto: or https://. Push alerts may be refused until it is fixed.');
+  }
+
   return { errors, warnings };
 }
 

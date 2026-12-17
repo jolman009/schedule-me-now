@@ -15,53 +15,55 @@ datasource db {
 
 /// A business using the app. Every other record belongs to exactly one organization.
 model Organization {
-  id            String          @id @default(cuid())
-  name          String
+  id                String             @id @default(cuid())
+  name              String
   /// IANA time zone the business's schedule is shown in, e.g. "America/Chicago"
-  timezone      String          @default("America/Chicago")
+  timezone          String             @default("America/Chicago")
   /// ISO weekday the schedule week starts on: 1 = Monday … 7 = Sunday (default Sunday)
-  weekStartsOn  Int             @default(7)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  users         User[]
-  workers       Worker[]
-  templates     ShiftTemplate[]
-  shifts        Shift[]
-  assignments   Assignment[]
-  auditLogs     AuditLog[]
-  notifications Notification[]
-  settings      Setting[]
-  positions     Position[]
-  wageRates     WageRate[]
-  holidays      Holiday[]
-  timePunches   TimePunch[]
-  timeOff       TimeOff[]
-  alerts        Alert[]
-  shiftRequests ShiftRequest[]
-  aiCalls       AiCall[]
+  weekStartsOn      Int                @default(7)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  users             User[]
+  workers           Worker[]
+  templates         ShiftTemplate[]
+  shifts            Shift[]
+  assignments       Assignment[]
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  settings          Setting[]
+  positions         Position[]
+  wageRates         WageRate[]
+  holidays          Holiday[]
+  timePunches       TimePunch[]
+  timeOff           TimeOff[]
+  alerts            Alert[]
+  shiftRequests     ShiftRequest[]
+  aiCalls           AiCall[]
+  pushSubscriptions PushSubscription[]
 }
 
 /// A person who can sign in. Sign-in itself is handled by Supabase Auth;
 /// authUserId links this row to the Supabase user (auth.users.id).
 model User {
-  id                 String       @id @default(cuid())
+  id                 String             @id @default(cuid())
   organizationId     String
-  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   /// Supabase Auth user id. Null for a pre-Supabase account until its owner signs in with the same (verified) email.
-  authUserId         String?      @unique
-  email              String       @unique
+  authUserId         String?            @unique
+  email              String             @unique
   name               String
-  role               String       @default("WORKER") // SUPERVISOR (admin) | WORKER
+  role               String             @default("WORKER") // SUPERVISOR (admin) | WORKER
   /// The person who created the business. Can't be removed by other admins.
-  isOwner            Boolean      @default(false)
-  workerId           String?      @unique
-  worker             Worker?      @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  isOwner            Boolean            @default(false)
+  workerId           String?            @unique
+  worker             Worker?            @relation(fields: [workerId], references: [id], onDelete: SetNull)
   /// Legacy (pre-Supabase) sign-in fields. Unused; kept until the switch-over is confirmed, then dropped.
   passwordHash       String?
-  mustChangePassword Boolean      @default(false)
+  mustChangePassword Boolean            @default(false)
   passwordChangedAt  DateTime?
-  createdAt          DateTime     @default(now())
+  createdAt          DateTime           @default(now())
   auditLogs          AuditLog[]
+  pushSubscriptions  PushSubscription[]
 
   @@index([organizationId])
 }
@@ -414,4 +416,25 @@ model AiCall {
 
   @@index([organizationId, createdAt])
   @@index([organizationId, entityType, entityId])
+}
+
+/// One phone or computer that turned on push alerts for one person. `app` says which app the
+/// device signed up from: "admin" (this site) or "worker" (Stratos). Removed automatically when
+/// the browser's push service says the device no longer accepts alerts.
+model PushSubscription {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  app            String
+  /// The push service address for this device. Unique: a device signed in as someone new moves to them.
+  endpoint       String       @unique
+  p256dh         String
+  auth           String
+  createdAt      DateTime     @default(now())
+  lastSentAt     DateTime?
+
+  @@index([userId, app])
+  @@index([organizationId])
 }

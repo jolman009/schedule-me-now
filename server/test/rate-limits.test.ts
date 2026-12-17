@@ -89,6 +89,9 @@ describe('rate limits', () => {
     expect(name('GET', '/api/reports/weekly')).toBeUndefined();
     expect(name('POST', '/api/admin/reset-data')).toBe('clear-data');
     expect(name('POST', '/api/admin/delete-business')).toBe('delete-business');
+    expect(name('POST', '/api/push/subscriptions')).toBe('push');
+    expect(name('POST', '/api/push/test')).toBe('push');
+    expect(name('DELETE', '/api/push/subscriptions')).toBeUndefined();
     expect(name('POST', '/api/auth/onboarding')).toBe('business-signup');
   });
 

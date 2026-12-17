@@ -152,6 +152,11 @@ export function PrivacyPage() {
           the details needed to summarize a request or answer a question. Email addresses and phone numbers are never sent.
           Under Anthropic’s commercial terms, data sent through its API is not used to train its models.
         </li>
+        <li>
+          <strong>Your browser’s push service</strong> (Google, Apple or Mozilla, depending on the device) delivers phone
+          and desktop alerts, only on devices where you turn them on. Each alert is encrypted before it leaves our server,
+          so the push service can’t read it. Turning alerts off, or signing out of the device, stops them.
+        </li>
       </ul>
       <p>
         These providers process data for us under their own terms and security practices. Data is stored in{' '}

@@ -47,6 +47,8 @@ export const RULES: Rule[] = [
   { name: 'ai', method: 'POST', path: /^\/api\/ai\/summary\/?$/, limit: 60, windowMs: 10 * MIN },
   { name: 'ai-ask', method: 'POST', path: /^\/api\/ai\/ask\/?$/, limit: 20, windowMs: 10 * MIN },
   { name: 'clear-data', method: 'POST', path: /^\/api\/admin\/reset-data\/?$/, limit: 5, windowMs: HOUR },
+  // Turning alerts on is repeated on each visit (harmless); test alerts go to the person's own devices.
+  { name: 'push', method: 'POST', path: /^\/api\/push\/(subscriptions|test)\/?$/, limit: 30, windowMs: 10 * MIN },
   { name: 'delete-business', method: 'POST', path: /^\/api\/admin\/delete-business\/?$/, limit: 5, windowMs: HOUR },
 ];
 

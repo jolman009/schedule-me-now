@@ -2,6 +2,7 @@ import { fmtRange } from '@shift/core';
 import { config, prisma } from './infra';
 import type { Org } from './schedule';
 import { log } from './logging';
+import { pushToAdmins, pushToWorker } from './push';
 
 /**
  * STUBBED notifications: every message is stored in the Notification table (per
@@ -92,15 +93,34 @@ export async function addAlert(
     select: { appAlertsEnabled: true },
   });
   if (!worker) return;
-  await prisma.alert.create({
+  const created = await prisma.alert.create({
     data: { organizationId: org.organizationId, workerId, ...alert, readAt: worker.appAlertsEnabled ? null : new Date() },
   });
+  // Also to the worker's phones, unless they turned Notifications off.
+  if (worker.appAlertsEnabled) {
+    await pushToWorker(org.organizationId, workerId, {
+      title: alert.title,
+      body: alert.body,
+      url: '/?screen=alerts',
+      tag: `alert-${created.id}`,
+      kind: alert.kind,
+    });
+  }
+}
+
+/** Where a tapped admin alert opens on the admin site. */
+function adminPage(kind: string): string {
+  if (kind === 'TIME_OFF') return '/time-off';
+  // Pickup (OPEN) and swap (CHANGED) requests wait on the Shift requests page.
+  if (kind === 'OPEN' || kind === 'CHANGED') return '/shift-requests';
+  return '/attention';
 }
 
 /** Email this business's admins (stubbed like every other message). */
 export async function notifyAdmins(org: Org, subject: string, body: string, kind: string) {
   const admins = await prisma.user.findMany({ where: { organizationId: org.organizationId, role: 'SUPERVISOR' } });
   for (const a of admins) await deliver(org, 'EMAIL', a.email, subject, body, kind as NotificationKind);
+  await pushToAdmins(org.organizationId, { title: subject, body, url: adminPage(kind), kind });
 }
 
 /** Tell this business's admins a shift is open (unfilled). */
@@ -112,4 +132,12 @@ export async function notifyOpenShift(org: Org, shift: ShiftLike, reason: string
   for (const s of admins) {
     await deliver(org, 'EMAIL', s.email, `OPEN SHIFT: ${shift.name}`, `${when} is unfilled — ${reason}`, 'OPEN', shift.id);
   }
+  await pushToAdmins(org.organizationId, {
+    title: `Open shift: ${shift.name}`,
+    body: `${when} is unfilled — ${reason}`,
+    url: '/attention',
+    // One alert per shift: a later change to the same shift replaces it.
+    tag: `open-${shift.id}`,
+    kind: 'OPEN',
+  });
 }
