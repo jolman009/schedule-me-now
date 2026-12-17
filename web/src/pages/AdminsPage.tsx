@@ -1,5 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth';
 import { api, downloadFile } from '../api';
 import { fmt } from '../time';
 import { Modal, errorText, useUi } from '../components/ui';
@@ -98,6 +100,7 @@ export function AdminsPage() {
 
       <DownloadAllData />
       <StartFresh />
+      {me?.isOwner && <DeleteBusiness />}
 
       {creating && <CreateAdminDialog onClose={() => setCreating(false)} />}
       {resetting && <ResetAdminDialog admin={resetting} onClose={() => setResetting(null)} />}
@@ -380,6 +383,111 @@ function StartFresh() {
             </div>
           )}
         </>
+      )}
+    </section>
+  );
+}
+
+interface DeletionSummary {
+  businessName: string;
+  admins: number;
+  workers: number;
+  shifts: number;
+  timePunches: number;
+  timeOff: number;
+}
+
+/** Matches the server: case and extra spaces don't matter. */
+const sameName = (a: string, b: string) => {
+  const norm = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase();
+  return norm(a) !== '' && norm(a) === norm(b);
+};
+
+/** Owner only: delete the whole business, its data and every sign-in, for good. */
+function DeleteBusiness() {
+  const { toast } = useUi();
+  const { signOut } = useAuth();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const backup = useDownloadAll();
+  const summary = useQuery({
+    queryKey: ['business-deletion'],
+    queryFn: () => api<DeletionSummary>('/admin/business-deletion'),
+    enabled: open,
+  });
+  const d = summary.data;
+
+  const close = () => {
+    setOpen(false);
+    setTyped('');
+  };
+
+  const go = async () => {
+    if (!d) return;
+    setBusy(true);
+    try {
+      await api('/admin/delete-business', { method: 'POST', json: { confirm: typed } });
+    } catch (e) {
+      toast('error', errorText(e));
+      setBusy(false);
+      return;
+    }
+    await signOut(`${d.businessName} and all its data were deleted. Everyone who had a sign-in for it has been signed out.`);
+    navigate('/signin', { replace: true });
+  };
+
+  return (
+    <section className="card" style={{ marginTop: 24, borderColor: 'var(--danger)' }} aria-labelledby="delete-business-h">
+      <h2 id="delete-business-h" style={{ marginTop: 0 }}>Delete this business</h2>
+      <p>
+        Close your account for good: removes the business, all of its data and every admin and worker sign-in. Only
+        you, the owner, can do this.
+      </p>
+      {!open ? (
+        <button className="danger" onClick={() => setOpen(true)}>Delete this business…</button>
+      ) : (
+        <Modal title="Delete this business?" onClose={busy ? () => {} : close}>
+          {summary.error && <p className="issue error">{errorText(summary.error)}</p>}
+          {!d ? (
+            !summary.error && <p role="status">Loading…</p>
+          ) : (
+            <>
+              <p>
+                This deletes <strong>{d.businessName}</strong> right away. Nothing can be brought back afterwards.
+              </p>
+              <ul style={{ margin: '4px 0 12px' }}>
+                <li>{n(d.admins, 'admin sign-in', 'admin sign-ins')} (yours too) and {n(d.workers, 'worker', 'workers')} with their sign-ins</li>
+                <li>{n(d.shifts, 'shift', 'shifts')}, {n(d.timePunches, 'clock punch', 'clock punches')} and {n(d.timeOff, 'time-off entry', 'time-off entries')}</li>
+                <li>templates, settings, shift requests, notifications and the activity log</li>
+              </ul>
+              <p className={backup.done ? undefined : 'issue warning'} role="status">
+                {backup.done ? <>Copy downloaded. </> : <><strong>Download a copy first?</strong> You may need it for payroll or records.{' '}</>}
+                <button className="secondary" onClick={backup.run} disabled={backup.busy || busy}>
+                  {backup.busy ? 'Preparing…' : backup.done ? 'Download again' : 'Download all data'}
+                </button>
+              </p>
+              <label htmlFor="db-confirm">
+                Type the business name, <strong>{d.businessName}</strong>, to confirm.
+              </label>
+              <input
+                id="db-confirm"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                style={{ width: '100%' }}
+              />
+              <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
+                <button className="secondary" onClick={close} disabled={busy}>Cancel</button>
+                <button className="danger" disabled={busy || !sameName(typed, d.businessName)} onClick={go}>
+                  {busy ? 'Deleting…' : 'Delete business for good'}
+                </button>
+              </div>
+            </>
+          )}
+        </Modal>
       )}
     </section>
   );

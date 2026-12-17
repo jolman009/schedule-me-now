@@ -47,6 +47,7 @@ export const RULES: Rule[] = [
   { name: 'ai', method: 'POST', path: /^\/api\/ai\/summary\/?$/, limit: 60, windowMs: 10 * MIN },
   { name: 'ai-ask', method: 'POST', path: /^\/api\/ai\/ask\/?$/, limit: 20, windowMs: 10 * MIN },
   { name: 'clear-data', method: 'POST', path: /^\/api\/admin\/reset-data\/?$/, limit: 5, windowMs: HOUR },
+  { name: 'delete-business', method: 'POST', path: /^\/api\/admin\/delete-business\/?$/, limit: 5, windowMs: HOUR },
 ];
 
 let enabled = process.env.NODE_ENV !== 'test';

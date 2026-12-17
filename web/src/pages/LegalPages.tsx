@@ -183,8 +183,9 @@ export function PrivacyPage() {
           keeping admin accounts, settings and the activity log.
         </li>
         <li>
-          <strong>Delete the whole business</strong> (including admin accounts and the activity log): the owner emails us
-          at {email} and we delete it within 30 days.
+          <strong>Delete the whole business</strong> (including admin accounts, worker sign-ins and the activity log): the
+          owner can do this at any time from the Admins page (“Delete this business”), and it takes effect right away. The
+          owner can also email us at {email} and we delete it within 30 days.
         </li>
         <li>
           <strong>Staff members:</strong> ask your employer’s admin to correct or delete your information, or contact us
@@ -280,7 +281,7 @@ export function TermsPage() {
 
       <h2>Ending</h2>
       <p>
-        You can stop using the service at any time and ask us at {email} to delete your business. We may suspend or close
+        You can stop using the service at any time. The owner can delete the business from the Admins page, or ask us at {email} to delete it. We may suspend or close
         an account that breaks these terms or puts the service or other users at risk; where we can, we’ll warn you first
         and give you a chance to download your data.
       </p>

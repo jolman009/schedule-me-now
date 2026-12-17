@@ -114,6 +114,7 @@ header; both apps show the message. The rules are in `server/src/rateLimit.ts`.
 | AI request summaries | 60 per 10 minutes (plus each business's 120 AI calls an hour and monthly spending cap) |
 | AI questions (Ask) | 20 per 10 minutes (plus the same business limits) |
 | Clear all data | 5 an hour |
+| Delete this business | 5 an hour |
 
 Calls that work without signing in (`/api/health`, `/api/public-config`) are cheap and not
 limited. Sign-in itself happens at Supabase, which has its own limits.

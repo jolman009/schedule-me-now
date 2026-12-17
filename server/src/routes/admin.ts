@@ -7,6 +7,7 @@ import { getRules, saveRules } from '../schedule';
 import { getTimeOffRules, saveTimeOffRules } from '../timeOffRules';
 import { getAuthAdmin, supabaseConfig } from '../supabase';
 import { authAdminHttpError } from './workers';
+import { log } from '../logging';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireSupervisor);
@@ -369,5 +370,53 @@ adminRouter.post(
       removed,
     );
     res.json({ removed });
+  }),
+);
+
+/** How much "Delete this business" would remove, for the confirmation dialog. Owner only. */
+adminRouter.get(
+  '/business-deletion',
+  ah(async (req, res) => {
+    const org = req.user!;
+    if (!org.isOwner) throw new HttpError(403, 'Only the business owner can delete the business');
+    const organizationId = org.organizationId;
+    const [business, admins, workers, shifts, timePunches, timeOff] = await Promise.all([
+      prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true } }),
+      prisma.user.count({ where: { organizationId, role: 'SUPERVISOR' } }),
+      prisma.worker.count({ where: { organizationId } }),
+      prisma.shift.count({ where: { organizationId } }),
+      prisma.timePunch.count({ where: { organizationId } }),
+      prisma.timeOff.count({ where: { organizationId } }),
+    ]);
+    res.json({ businessName: business.name, admins, workers, shifts, timePunches, timeOff });
+  }),
+);
+
+/**
+ * Delete this business: every sign-in (admins and workers, the owner included) and every
+ * record the business has, including the activity log. Owner only, and only after typing the
+ * business name. Cannot be undone; the dialog offers "Download all data" first.
+ */
+adminRouter.post(
+  '/delete-business',
+  ah(async (req, res) => {
+    const org = req.user!;
+    if (!org.isOwner) throw new HttpError(403, 'Only the business owner can delete the business');
+    const organizationId = org.organizationId;
+    const { confirm } = z.object({ confirm: z.string().max(300) }).parse(req.body ?? {});
+    const business = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true } });
+    const norm = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (norm(confirm) !== norm(business.name)) throw new HttpError(400, `Type the business name, ${business.name}, to confirm`);
+
+    // Sign-ins go first: if Supabase fails part-way, the business is still whole and the owner
+    // can try again (sign-ins already removed count as done).
+    const people = await prisma.user.findMany({ where: { organizationId, authUserId: { not: null } }, select: { authUserId: true } });
+    for (const u of people) await getAuthAdmin().deleteUser(u.authUserId!).catch(authAdminHttpError);
+
+    // Every table points at the business with ON DELETE CASCADE, so this removes everything.
+    await prisma.organization.delete({ where: { id: organizationId } });
+    // No names here: only ids and counts, so the log doesn't keep what was just deleted.
+    log.info('business.deleted', { orgId: organizationId, signIns: people.length });
+    res.json({ deleted: true });
   }),
 );
