@@ -47,6 +47,7 @@ Schedule Me Now already covers copying a week (generate from templates), open sh
 
 ## Done
 
+- **Phone menu (Dec 2026).** On phones, tablets and windows up to 1100px wide, the top menu is one row with a **Menu** button (showing the Needs attention count) that opens a side panel. Pages are grouped into Today, People, Records and Setup, with your account at the bottom. It closes with the X, Escape, a tap outside or by choosing a page. Wider screens keep the full menu.
 - **Download all data (Dec 2026).** Admins can download everything the business has as one zip (a complete JSON copy plus spreadsheet files), which is the backup on the Supabase Free plan. **Clear all data** offers the download first. CI now fails if the database schema changes without a migration. See [docs/environment.md](docs/environment.md).
 - **Rate limits and input limits (Dec 2026).** Per-person limits on creating a business, invitation and reset emails, clock taps, worker requests, exports and clearing data ("Too many tries. Please wait …"). Every text field has a maximum length, validation errors name the field, and every response carries standard security headers. See [docs/environment.md](docs/environment.md).
 - **Request logs and error refs (Dec 2026).** One JSON log line per API call with ids, status and timing (never names or emails), an `X-Request-Id` header on every response, and server errors show "Something went wrong (ref …)" so a reported problem can be found in Vercel's logs. See the Logs section of [docs/environment.md](docs/environment.md).

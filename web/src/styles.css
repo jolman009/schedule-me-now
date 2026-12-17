@@ -86,7 +86,52 @@ h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
 .app-header .header-link { color: var(--header-text); font-weight: 600; padding: 6px 10px; border-radius: 6px; }
 .app-header .header-link.active, .app-header .header-link:hover { background: rgba(255,255,255,0.2); }
 .app-header nav a.active, .app-header nav a:hover { background: rgba(255,255,255,0.2); text-decoration: underline; }
-.app-header nav .nav-badge { margin-left: 4px; padding: 0 6px; font-size: 0.75rem; text-decoration: none; }
+.app-header nav .nav-badge, .menu-btn .nav-badge { margin-left: 4px; padding: 0 6px; font-size: 0.75rem; text-decoration: none; }
+
+/* Phone menu: 1100px and under (below that the full menu wraps onto several rows), the header is one row with a Menu button that opens a side panel. */
+.narrow-only { display: none !important; }
+.app-header .menu-btn {
+  background: transparent; color: var(--header-text); border: 2px solid rgba(255,255,255,0.6);
+  min-height: 44px; padding: 6px 12px;
+}
+.app-header .menu-btn:hover { background: rgba(255,255,255,0.15); }
+@media (max-width: 1100px) {
+  .wide-only { display: none !important; }
+  .narrow-only { display: inline-flex !important; }
+  .app-header { flex-wrap: nowrap; }
+  .app-header .brand { min-width: 0; }
+}
+dialog.side-panel {
+  margin: 0 auto 0 0; height: 100dvh; max-height: 100dvh; width: min(320px, 86vw);
+  border: 0; border-radius: 0 12px 12px 0; background: var(--bg);
+}
+.side-panel-body { display: flex; flex-direction: column; height: 100%; overflow-y: auto; }
+.side-panel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px 10px 16px; background: var(--header-bg); color: var(--header-text);
+  border-bottom: 3px solid #2563eb; position: sticky; top: 0;
+}
+.side-panel-head .brand { font-weight: 700; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand svg, .brand img { flex-shrink: 0; }
+.side-panel-head .close-btn { color: var(--header-text); background: none; border: 0; min-width: 44px; min-height: 44px; justify-content: center; }
+.side-panel nav { display: block; padding: 8px 8px 24px; }
+.side-panel section { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.side-panel section:last-child { border-bottom: 0; }
+.side-panel h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 4px 8px 6px; }
+.side-panel .who { margin: 0 8px 4px; color: var(--muted); }
+.side-panel nav a, .side-panel nav button.link {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; padding: 8px 10px;
+  border-radius: 8px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 1rem;
+  background: none; border: 0; text-align: left; cursor: pointer;
+}
+.side-panel nav a:hover, .side-panel nav button.link:hover { background: var(--surface); }
+.side-panel nav a.active { background: var(--surface-2); box-shadow: inset 4px 0 0 var(--primary); }
+.side-panel nav .nav-badge { margin-left: auto; padding: 0 6px; font-size: 0.75rem; }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.side-panel[open] { animation: panel-in 0.18s ease-out; }
+  @keyframes panel-in { from { transform: translateX(-100%); } }
+}
 main { padding: 16px; max-width: 1400px; margin: 0 auto; }
 
 /* ---------- controls ---------- */
@@ -121,7 +166,7 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border);
 th { background: var(--surface-2); }
 .table-wrap { overflow-x: auto; position: relative; }
 
-.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; border: 1px solid currentColor; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; border: 1px solid currentColor; white-space: nowrap; }
 .badge.ok { color: var(--ok); background: var(--ok-bg); }
 .badge.warn { color: var(--warn); background: var(--warn-bg); }
 .badge.danger { color: var(--danger); background: var(--danger-bg); }

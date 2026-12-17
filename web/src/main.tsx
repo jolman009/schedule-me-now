@@ -12,7 +12,7 @@ import { AdminsPage } from './pages/AdminsPage';
 import { TimePunchesPage } from './pages/TimePunchesPage';
 import { TimeOffPage } from './pages/TimeOffPage';
 import { ShiftRequestsPage } from './pages/ShiftRequestsPage';
-import { AttentionBadge, AttentionPage } from './pages/AttentionPage';
+import { AttentionPage } from './pages/AttentionPage';
 import {
   ForgotPasswordPage,
   LandingPage,
@@ -21,7 +21,7 @@ import {
   SignInPage,
   SignUpPage,
 } from './pages/AccountPages';
-import { BrandMark } from './components/Brand';
+import { AppHeader } from './components/AppHeader';
 import './styles.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: 1 } } });
@@ -74,31 +74,7 @@ function Shell() {
   return (
     <>
       <a href="#main" className="skip-link">Skip to content</a>
-      <header className="app-header">
-        <span className="brand"><BrandMark size={28} /> {user.organizationName}</span>
-        <nav aria-label="Main">
-          {sup ? (
-            <>
-              <NavLink to="/" end>Schedule</NavLink>
-              <NavLink to="/attention">Needs attention <AttentionBadge /></NavLink>
-              <NavLink to="/workers">Workers</NavLink>
-              <NavLink to="/templates">Templates</NavLink>
-              <NavLink to="/reports">Reports</NavLink>
-              <NavLink to="/punches">Time punches</NavLink>
-              <NavLink to="/time-off">Time off</NavLink>
-              <NavLink to="/shift-requests">Shift requests</NavLink>
-              <NavLink to="/activity">Activity</NavLink>
-              <NavLink to="/settings">Settings</NavLink>
-              <NavLink to="/admins">Admins</NavLink>
-            </>
-          ) : (
-            <NavLink to="/" end>My shifts</NavLink>
-          )}
-        </nav>
-        <span>{user.name} ({sup ? 'Admin' : 'Worker'})</span>
-        <NavLink to="/account/password" className="header-link">Change password</NavLink>
-        <button className="link" onClick={() => void signOut()}>Sign out</button>
-      </header>
+      <AppHeader organizationName={user.organizationName} userName={user.name} isAdmin={sup} onSignOut={() => void signOut()} />
       <main id="main">
         <Routes>
           {sup ? (
