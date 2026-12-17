@@ -1,13 +1,84 @@
 {
+  "id": "/",
   "name": "Schedule Me Now",
   "short_name": "Schedule",
-  "description": "Shift scheduling for small businesses.",
+  "description": "Shift scheduling for small businesses: build the week, see coverage at a glance, and handle call-outs and time off in minutes.",
+  "lang": "en-US",
+  "dir": "ltr",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#0F172A",
   "theme_color": "#0F172A",
+  "categories": ["business", "productivity"],
+  "prefer_related_applications": false,
+  "launch_handler": { "client_mode": ["navigate-existing", "auto"] },
   "icons": [
-    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/brand/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/brand/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Schedule",
+      "short_name": "Schedule",
+      "description": "This week's shifts and coverage",
+      "url": "/",
+      "icons": [{ "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Needs attention",
+      "short_name": "Attention",
+      "description": "Time-off and shift requests waiting for you",
+      "url": "/attention",
+      "icons": [{ "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Time off",
+      "short_name": "Time off",
+      "description": "Time-off requests and balances",
+      "url": "/time-off",
+      "icons": [{ "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Time punches",
+      "short_name": "Punches",
+      "description": "Clock-ins and clock-outs from the worker app",
+      "url": "/punches",
+      "icons": [{ "src": "/brand/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/wide-schedule.webp",
+      "sizes": "1920x1200",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "The week's schedule with coverage and gap alerts"
+    },
+    {
+      "src": "/screenshots/wide-reports.webp",
+      "sizes": "1920x1200",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Weekly report with hours, overtime risk and earnings"
+    },
+    {
+      "src": "/screenshots/narrow-schedule.webp",
+      "sizes": "780x1688",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "The schedule on a phone"
+    },
+    {
+      "src": "/screenshots/narrow-timeoff.webp",
+      "sizes": "780x1688",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Approving time off on a phone"
+    }
   ]
 }

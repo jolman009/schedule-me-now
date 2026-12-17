@@ -47,6 +47,7 @@ Schedule Me Now already covers copying a week (generate from templates), open sh
 
 ## Done
 
+- **Fuller app manifest (Dec 2026).** `site.webmanifest` adds an id, scope, language, categories, maskable icons (logo kept inside the safe zone), home-screen shortcuts (Schedule, Needs attention, Time off, Time punches) and phone and desktop screenshots for the install prompt. Screenshots use sample data and live in `web/public/screenshots/`.
 - **Admin site on phones (Dec 2026).** Time punches, Activity, Time off's recent decisions and the weekly report's worker table show each row as a labelled card (empty values left out) instead of a squeezed table. Activity's filters fold behind a Filters button; the schedule's coverage bar and legend fold behind Coverage details (the % and GAP warnings stay); shift cards show just the times, the worker and the shift; report numbers sit two to a row.
 - **Account menu (Dec 2026).** On wide screens your name, Change password and Sign out sit behind one Account button, so the page links fit on one row from 1500px wide; between 1101 and 1499px the links get their own tidy second row. Works with the keyboard (arrows, Escape) and closes on an outside click.
 - **Delete this business (Dec 2026).** The owner can close the account from the Admins page: a dialog shows what will be removed, offers "Download all data" first and asks for the business name. It deletes every admin and worker sign-in, then the business and all its records, and signs everyone out. Limited to 5 tries an hour.
