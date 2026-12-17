@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { BrandMark } from './Brand';
 import { AttentionBadge } from '../pages/AttentionPage';
 
@@ -94,9 +94,7 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
       <nav aria-label="Main" className="wide-only">
         {(isAdmin ? ADMIN_LINKS : WORKER_LINKS).map((l) => <Item key={l.to} link={l} />)}
       </nav>
-      <span className="wide-only">{userName} ({role})</span>
-      <NavLink to="/account/password" className="header-link wide-only">Change password</NavLink>
-      <button className="link wide-only" onClick={onSignOut}>Sign out</button>
+      <AccountMenu userName={userName} role={role} onSignOut={onSignOut} />
 
       <button
         className="menu-btn narrow-only"
@@ -148,5 +146,83 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
         </div>
       </dialog>
     </>
+  );
+}
+
+/** Wide screens: your name, Change password and Sign out behind one Account button, so the page links fit on one row. */
+function AccountMenu({ userName, role, onSignOut }: { userName: string; role: string; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  const items = () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+  const close = (focusButton = false) => {
+    setOpen(false);
+    if (focusButton) btn.current?.focus();
+  };
+
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    items()[0]?.focus();
+    const onDown = (e: MouseEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const onKey = (e: KeyboardEvent) => {
+    const list = items();
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close(true);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = e.key === 'ArrowDown' ? (i + 1) % list.length : (i - 1 + list.length) % list.length;
+      list[next]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      list[e.key === 'Home' ? 0 : list.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="account-menu wide-only" ref={wrap}>
+      <button
+        ref={btn}
+        className="account-btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls="account-menu"
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' && !open) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="7" r="3.5" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M3.5 17c1.2-3 3.6-4.5 6.5-4.5s5.3 1.5 6.5 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+        Account
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+      </button>
+      {open && (
+        <div id="account-menu" ref={menu} role="menu" aria-label="Account" className="account-pop" onKeyDown={onKey}>
+          <p className="who">
+            <strong>{userName}</strong>
+            <span className="muted">{role}</span>
+          </p>
+          <button role="menuitem" tabIndex={-1} onClick={() => { close(); navigate('/account/password'); }}>Change password</button>
+          <button role="menuitem" tabIndex={-1} onClick={() => { close(); onSignOut(); }}>Sign out</button>
+        </div>
+      )}
+    </div>
   );
 }

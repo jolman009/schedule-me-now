@@ -77,10 +77,10 @@ h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
   padding: 10px 16px; background: var(--header-bg); color: var(--header-text);
   border-bottom: 3px solid #2563eb;
 }
-.app-header .brand { font-weight: 700; font-size: 1.1rem; margin-right: auto; display: inline-flex; align-items: center; gap: 8px; }
-.app-header nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.app-header .brand { font-weight: 700; font-size: 1.1rem; margin-right: auto; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.app-header nav { display: flex; flex-wrap: wrap; gap: 2px; }
 .app-header nav a, .app-header button.link {
-  color: var(--header-text); text-decoration: none; padding: 6px 10px; border-radius: 6px; font-weight: 600;
+  color: var(--header-text); text-decoration: none; padding: 6px 8px; border-radius: 6px; font-weight: 600; white-space: nowrap;
   background: none; border: 0; font-size: 0.95rem; cursor: pointer;
 }
 .app-header .header-link { color: var(--header-text); font-weight: 600; padding: 6px 10px; border-radius: 6px; }
@@ -95,6 +95,30 @@ h3 { font-size: 1rem; margin: 1rem 0 0.4rem; }
   min-height: 44px; padding: 6px 12px;
 }
 .app-header .menu-btn:hover { background: rgba(255,255,255,0.15); }
+/* Account menu (wide screens). */
+.account-menu { position: relative; flex: none; }
+.app-header .account-btn {
+  display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--header-text);
+  border: 2px solid rgba(255,255,255,0.6); padding: 5px 10px; font-weight: 600; white-space: nowrap;
+}
+.app-header .account-btn:hover, .app-header .account-btn[aria-expanded="true"] { background: rgba(255,255,255,0.15); }
+.account-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 220px; max-width: 320px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border, #d0d5dd); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.18); padding: 6px; display: flex; flex-direction: column;
+}
+.account-pop .who { margin: 0; padding: 8px 10px 10px; border-bottom: 1px solid var(--border, #d0d5dd); display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.account-pop [role="menuitem"] {
+  text-align: left; background: none; color: var(--text); border: 0; border-radius: 6px; padding: 10px; font-weight: 600; font-size: 0.95rem; cursor: pointer; margin-top: 2px;
+}
+.account-pop [role="menuitem"]:hover, .account-pop [role="menuitem"]:focus-visible { background: var(--hover, rgba(37,99,235,0.1)); outline: 2px solid #2563eb; outline-offset: -2px; }
+/* Mid-width screens: the page links don't fit beside the name and Account, so they get their own row underneath. */
+@media (min-width: 1101px) and (max-width: 1499px) {
+  .app-header .account-menu { order: 2; }
+  .app-header nav.wide-only { order: 3; flex-basis: 100%; }
+}
+@media (min-width: 1101px) { .app-header .brand-name { max-width: 240px; } }
+
 @media (max-width: 1100px) {
   .wide-only { display: none !important; }
   .narrow-only { display: inline-flex !important; }
