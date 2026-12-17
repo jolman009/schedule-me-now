@@ -41,6 +41,8 @@ setting's value.
 | `SITE_TZ` | No | No | ✓ | optional | | Time zone offered to new businesses, e.g. `America/Chicago` (each business then picks its own). |
 | `NOTIFY_QUIET` | No | No | ✓ | | | `true` stops alerts being echoed to the console. Alerts are still saved. |
 | `LOG_LEVEL` | No | No | optional | optional | | How much the server logs: `debug`, `info` (default), `warn`, `error` or `silent`. Tests default to `silent`. |
+| `ANTHROPIC_API_KEY` | No | **Yes** | optional | ✓ for AI help | | Claude API key (`sk-ant-…`) from the Claude Console. Without it, AI help is unavailable and everything else works. Each business still has to turn AI help on in Settings. |
+| `AI_DISABLED` | No | No | optional | optional | | `1` turns AI help off for every business, whatever their settings. |
 | `NODE_ENV` | No | No | | set by Dockerfile | | `production` turns on the stricter checks above. Tests set `test`. |
 
 ## Seed (local only)
@@ -109,6 +111,7 @@ header; both apps show the message. The rules are in `server/src/rateLimit.ts`.
 | Clock taps (worker app) | 12 a minute |
 | Time-off requests, shift requests, call-outs (worker app) | 20 per 10 minutes |
 | Exports (CSV, calendar, PDF, Download all data) | 30 per 10 minutes |
+| AI request summaries | 60 per 10 minutes (plus each business's 120 AI calls an hour and monthly spending cap) |
 | Clear all data | 5 an hour |
 
 Calls that work without signing in (`/api/health`, `/api/public-config`) are cheap and not
@@ -144,3 +147,19 @@ anything is removed.
 CI fails if `server/prisma/schema.prisma` changes without a matching migration in
 `server/prisma/migrations` (it builds a throwaway database from the migrations and compares).
 To fix it, create the migration with `npm -w server run db:migrate:new -- --name <what>`.
+
+## AI help
+
+Optional, off for every business until its owner turns it on in **Settings → AI help** and
+agrees to what is sent (worker names, shift names and times, request dates and notes; never
+emails or phone numbers). It needs `ANTHROPIC_API_KEY` in Vercel.
+
+- **Model:** Claude Opus 5.5 by default, or Claude Haiku 5.5 (much cheaper). With Opus, a
+  request the model declines is retried on Anthropic's recommended fallback model in the same call.
+- **Cost control:** each business sets a monthly cap in US dollars (default $5). Reaching it
+  stops AI help until the 1st of next month (business time). There is also a limit of 120 calls
+  an hour per business.
+- **Call log:** every call is saved in the `AiCall` table with the prompt, the answer, tokens and
+  cost, and shown under Settings → AI help. Rows older than 30 days are deleted. Prompts never go
+  to the server logs. Clear all data deletes them; Download all data includes them.
+- **Nothing waits on AI:** when it is off, over the cap or failing, pages show the plain request.

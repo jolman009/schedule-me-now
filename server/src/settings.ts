@@ -159,6 +159,15 @@ export function checkSettings(env: Env = process.env): SettingsReport {
     errors.push('NOTIFY_QUIET must be true or false.');
   }
 
+  // ---- AI help (optional) ----
+  // Without a key, AI help is simply unavailable; the rest of the app is unaffected.
+  const anthropic = get('ANTHROPIC_API_KEY');
+  if (anthropic && !anthropic.startsWith('sk-ant-')) {
+    warnings.push('ANTHROPIC_API_KEY doesn’t look like a Claude API key (they start with sk-ant-). AI help will fail until it is fixed.');
+  }
+  const aiOff = get('AI_DISABLED');
+  if (aiOff && aiOff !== '1' && aiOff !== '0') warnings.push('AI_DISABLED should be 1 (AI off for every business) or unset.');
+
   return { errors, warnings };
 }
 

@@ -336,8 +336,10 @@ adminRouter.post(
     const demoOwner = await prisma.user.findFirst({
       where: { organizationId, email: DEMO_ADMIN_EMAIL, id: { not: org.id }, isOwner: true },
     });
-    const [notifications, assignments, shifts, timeOff, availability, workerLogins, workers, demoAdmin] = await prisma.$transaction([
+    const [notifications, , assignments, shifts, timeOff, availability, workerLogins, workers, demoAdmin] = await prisma.$transaction([
       prisma.notification.deleteMany({ where: { organizationId } }),
+      // AI call records hold worker names in their prompts.
+      prisma.aiCall.deleteMany({ where: { organizationId } }),
       prisma.assignment.deleteMany({ where: { organizationId } }),
       prisma.shift.deleteMany({ where: { organizationId } }),
       prisma.timeOff.deleteMany({ where: { worker: { organizationId } } }),

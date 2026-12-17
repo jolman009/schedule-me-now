@@ -44,6 +44,7 @@ export async function collectBusinessData(organizationId: string) {
     alerts,
     notifications,
     auditLog,
+    aiCalls,
   ] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: organizationId } }),
     prisma.user.findMany({
@@ -67,6 +68,7 @@ export async function collectBusinessData(organizationId: string) {
     prisma.alert.findMany({ where, orderBy: { createdAt: 'asc' } }),
     prisma.notification.findMany({ where, orderBy: { createdAt: 'asc' } }),
     prisma.auditLog.findMany({ where, orderBy: { createdAt: 'asc' } }),
+    prisma.aiCall.findMany({ where, orderBy: { createdAt: 'asc' } }),
   ]);
   const tables = {
     users,
@@ -85,6 +87,7 @@ export async function collectBusinessData(organizationId: string) {
     alerts,
     notifications,
     auditLog,
+    aiCalls,
   };
   return { business, tables };
 }

@@ -18,6 +18,7 @@ import { myShiftActionsRouter, shiftRequestsRouter } from './routes/shiftRequest
 import { attentionRouter } from './routes/attention';
 import { activityRouter } from './routes/activity';
 import { exportAllRouter } from './routes/exportAll';
+import { aiRouter } from './routes/ai';
 
 /** Standard protections on every response. */
 const securityHeaders: express.RequestHandler = (_req, res, next) => {
@@ -77,6 +78,7 @@ export function createApp() {
   app.use('/api/time-off', timeOffRouter);
   app.use('/api/shift-requests', shiftRequestsRouter);
   app.use('/api/attention', attentionRouter);
+  app.use('/api/ai', aiRouter);
   app.use('/api', scheduleRouter);
 
   // In production, serve the built React app from the same origin.

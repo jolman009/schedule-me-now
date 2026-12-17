@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api } from '../api';
+import { AiSummary } from '../components/AiHelp';
 import { PunchFixDialog, type FixableSession } from '../components/PunchFixDialog';
 import { fmt, fmtTime } from '../time';
 
@@ -152,6 +153,7 @@ export function AttentionPage() {
                   Asked {fmt(t.createdAt)}
                   {t.notes ? ` · “${t.notes}”` : ''}
                 </p>
+                <AiSummary kind="time-off" id={t.id} />
                 {(t.warnings ?? []).map((w) => (
                   <p key={w.code + w.message} className="issue warning">{w.message}</p>
                 ))}
@@ -185,6 +187,7 @@ export function AttentionPage() {
                   {r.type === 'SWAP' && r.coworker ? ` · ${r.coworker.name} agreed` : ''}
                   {r.note ? ` · “${r.note}”` : ''}
                 </p>
+                <AiSummary kind="shift-request" id={r.id} />
                 <div className="toolbar" style={{ marginTop: 8 }}>
                   {noteBox(r.id, r.requester.name)}
                   <button disabled={busy === r.id} onClick={() => void decide('shift-requests', r.id, 'approve')}>Approve</button>

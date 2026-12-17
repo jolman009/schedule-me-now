@@ -1,4 +1,5 @@
 import { TimeOffRulesSettings } from '../components/TimeOffRulesSettings';
+import { AiHelpSettings } from '../components/AiHelp';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -224,6 +225,7 @@ export function SettingsPage() {
       </div>
       <TimeOffRulesSettings />
       <HolidaySettings />
+      <AiHelpSettings />
     </>
   );
 }

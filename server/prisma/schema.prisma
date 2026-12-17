@@ -38,6 +38,7 @@ model Organization {
   timeOff       TimeOff[]
   alerts        Alert[]
   shiftRequests ShiftRequest[]
+  aiCalls       AiCall[]
 }
 
 /// A person who can sign in. Sign-in itself is handled by Supabase Auth;
@@ -378,4 +379,39 @@ model Alert {
 
   @@index([workerId, createdAt])
   @@index([organizationId])
+}
+
+/// One call to the Claude API for a business that turned AI on: what was sent, what came back,
+/// tokens and cost. Kept 30 days, so the owner can see exactly what AI saw; prompts never go to
+/// the server logs.
+model AiCall {
+  id               String       @id @default(cuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// SUMMARY (request summaries) | ASK (plain-words questions, later)
+  feature          String
+  /// The model that answered (a fallback model if the first one declined).
+  model            String
+  /// OK | REFUSED | INVALID (answer didn't fit the expected shape) | ERROR
+  status           String
+  /// What it was about, e.g. TimeOff / ShiftRequest and its id.
+  entityType       String?
+  entityId         String?
+  /// A fingerprint of the facts sent, so an unchanged request reuses its summary.
+  versionKey       String?
+  inputTokens      Int          @default(0)
+  outputTokens     Int          @default(0)
+  cacheReadTokens  Int          @default(0)
+  cacheWriteTokens Int          @default(0)
+  /// Cost in millionths of a US dollar.
+  costMicros       Int          @default(0)
+  prompt           String
+  answer           String       @default("")
+  error            String?
+  /// Who asked (email of the admin), for the call list.
+  createdBy        String?
+  createdAt        DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType, entityId])
 }
