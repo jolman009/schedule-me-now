@@ -1,10 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  type AssignmentTimes,
+  autoFill,
   effectiveInterval,
   hasErrors,
+  isActive,
   rankCandidates,
   relaxForEndedShift,
+  validateAssignment,
   weekStartOf,
 } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
@@ -331,5 +335,131 @@ scheduleRouter.post(
     const warnings = await validateSwap(org, a, b);
     await applySwap(org, a, b);
     res.json({ ok: true, warnings });
+  }),
+);
+
+// ---------- fill open shifts ----------
+const MAX_FILL_DAYS = 42;
+
+/** Shifts, active workers, rules and nearby assignments for a fill between `from` and `to`. */
+async function fillContext(org: Org, from: Date, to: Date) {
+  const [shifts, workers, rules, assignments] = await Promise.all([
+    prisma.shift.findMany({
+      where: { organizationId: org.organizationId, startUtc: { gte: from, lt: to } },
+      orderBy: { startUtc: 'asc' },
+    }),
+    loadWorkers(org),
+    getRules(org),
+    loadAssignments(org, new Date(from.getTime() - 8 * DAY), new Date(to.getTime() + 8 * DAY)),
+  ]);
+  return { shifts, workers: workers.filter((w) => w.active), rules, assignments: assignments.map(toTimes) };
+}
+
+const shiftInfo = (s: { id: string; name: string; localDate: string; startUtc: Date; endUtc: Date }) => ({
+  shiftId: s.id,
+  shiftName: s.name,
+  localDate: s.localDate,
+  startUtc: s.startUtc,
+  endUtc: s.endUtc,
+});
+
+/** Preview: who the fill would put on each open spot, and the spots it can't fill. Saves nothing. */
+scheduleRouter.get(
+  '/autofill',
+  ah(async (req, res) => {
+    const { from, to } = rangeSchema.parse(req.query);
+    if (to.getTime() - from.getTime() > MAX_FILL_DAYS * DAY) throw new HttpError(400, `Fill up to ${MAX_FILL_DAYS} days at a time`);
+    const org = req.user!;
+    const ctx = await fillContext(org, from, to);
+    const result = autoFill({
+      shifts: ctx.shifts.map((s) => ({ id: s.id, name: s.name, start: s.startUtc, end: s.endUtc, headcount: s.headcount, breakMinutes: s.breakMinutes })),
+      workers: ctx.workers.map(toProfile),
+      assignments: ctx.assignments,
+      rules: ctx.rules,
+      tz: org.tz,
+    });
+    const byId = new Map(ctx.shifts.map((s) => [s.id, s]));
+    res.json({
+      picks: result.picks.map((p) => ({ ...shiftInfo(byId.get(p.shiftId)!), workerId: p.workerId, workerName: p.workerName, reason: p.reason })),
+      unfilled: result.unfilled.map((g) => ({ ...shiftInfo(byId.get(g.shiftId)!), missing: g.missing, reason: g.reason })),
+    });
+  }),
+);
+
+/**
+ * Save the picks the owner kept. Every pick is checked again against the schedule as it is now
+ * (and the picks saved before it), and skipped with the reason if it would break a rule, raise a
+ * warning or overfill the shift, so a preview that went stale can't break the rules.
+ */
+scheduleRouter.post(
+  '/autofill',
+  ah(async (req, res) => {
+    const org = req.user!;
+    const { picks } = z
+      .object({ picks: z.array(z.object({ shiftId: z.string().max(64), workerId: z.string().max(64) })).min(1).max(500) })
+      .parse(req.body);
+    const shifts = await prisma.shift.findMany({
+      where: { organizationId: org.organizationId, id: { in: [...new Set(picks.map((p) => p.shiftId))] } },
+    });
+    const shiftById = new Map(shifts.map((s) => [s.id, s]));
+    const starts = shifts.map((s) => s.startUtc.getTime());
+    const ends = shifts.map((s) => s.endUtc.getTime());
+    const ctx = shifts.length
+      ? await fillContext(org, new Date(Math.min(...starts)), new Date(Math.max(...ends)))
+      : { workers: [], rules: await getRules(org), assignments: [] as AssignmentTimes[] };
+    const workerById = new Map(ctx.workers.map((w) => [w.id, w]));
+    const planned = ctx.assignments.slice();
+    const now = Date.now();
+    const accepted: { shift: (typeof shifts)[number]; worker: (typeof ctx.workers)[number] }[] = [];
+    const skipped: { shiftId: string; workerId: string; reason: string }[] = [];
+
+    for (const p of picks) {
+      const shift = shiftById.get(p.shiftId);
+      const worker = workerById.get(p.workerId);
+      const skip = (reason: string) => skipped.push({ ...p, reason });
+      if (!shift) { skip('The shift was removed'); continue; }
+      if (!worker) { skip('That person is no longer active'); continue; }
+      if (shift.startUtc.getTime() <= now) { skip('The shift has already started'); continue; }
+      const onShift = planned.filter((a) => a.shiftId === shift.id && isActive(a));
+      if (onShift.length >= shift.headcount) { skip(`${shift.name} is already full`); continue; }
+      const issues = validateAssignment({
+        worker: toProfile(worker),
+        shift: { id: shift.id, start: shift.startUtc, end: shift.endUtc },
+        workerAssignments: planned.filter((a) => a.workerId === worker.id && isActive(a)),
+        rules: ctx.rules,
+        tz: org.tz,
+      });
+      if (issues.length) { skip(issues.map((i) => i.message).join('; ')); continue; }
+      accepted.push({ shift, worker });
+      planned.push({
+        id: `fill-${accepted.length}`,
+        shiftId: shift.id,
+        workerId: worker.id,
+        status: 'ASSIGNED',
+        officialStart: shift.startUtc,
+        officialEnd: shift.endUtc,
+        breakMinutes: shift.breakMinutes,
+      });
+    }
+
+    if (accepted.length) {
+      const created = await prisma.$transaction(
+        accepted.map(({ shift, worker }) =>
+          prisma.assignment.create({ data: { organizationId: org.organizationId, shiftId: shift.id, workerId: worker.id } }),
+        ),
+      );
+      const n = accepted.length;
+      await audit(
+        org,
+        'schedule.autofill',
+        'Assignment',
+        created.map((a) => a.id).join(',').slice(0, 1000),
+        `Filled ${n} open ${n === 1 ? 'spot' : 'spots'} automatically` + (skipped.length ? ` (${skipped.length} skipped)` : ''),
+        undefined,
+        accepted.map(({ shift, worker }) => ({ shift: shift.name, date: shift.localDate, worker: worker.name })),
+      );
+      for (const { shift, worker } of accepted) await notifyWorker(org, 'ASSIGNED', worker, shift);
+    }
+    res.json({ saved: accepted.length, skipped });
   }),
 );

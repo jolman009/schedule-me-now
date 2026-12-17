@@ -9,3 +9,4 @@ export * from './hours';
 export * from './pay';
 export * from './attention';
 export * from './people';
+export * from './autofill';

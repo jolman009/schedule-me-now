@@ -418,3 +418,11 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 .people-shift.problem { border: 2px solid var(--danger); background: var(--danger-bg); color: var(--danger); }
 .people-shift.open { border: 2px dashed var(--warn); color: var(--warn); background: transparent; }
 .people-flag { font-size: 0.75rem; font-weight: 700; }
+
+/* Fill open shifts preview */
+.fill-day h4 { margin: 12px 0 4px; font-size: 0.95rem; }
+.fill-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fill-list li { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.fill-list label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.fill-list input[type="checkbox"] { min-height: 0; margin-top: 3px; flex: none; }
+.fill-reason { display: block; color: var(--muted); font-size: 0.85rem; margin-top: 2px; }

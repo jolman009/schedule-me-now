@@ -11,6 +11,7 @@ import { MonthView, monthGridRange } from '../components/MonthView';
 import { PeopleView } from '../components/PeopleView';
 import { ShiftDialog } from '../components/ShiftDialog';
 import { AddShiftDialog } from '../components/AddShiftDialog';
+import { FillDialog } from '../components/FillDialog';
 import { CoverageTimeline, EarlyStartList, GapAlerts, UnderstaffedAlerts } from '../components/Coverage';
 import { ExportMenu, errorText, useUi } from '../components/ui';
 
@@ -23,6 +24,7 @@ export function SchedulePage() {
   const month = params.get('month') ?? localDay(weekStart).startOf('month').toISODate()!;
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [filling, setFilling] = useState(false);
   /** Set when adding a concurrent shift from an existing one (same day and hours). */
   const [sameTimeAs, setSameTimeAs] = useState<Shift | undefined>(undefined);
   const { toast } = useUi();
@@ -72,6 +74,13 @@ export function SchedulePage() {
   const exportRange = measureRange ?? drawRange;
   const workers = useQuery({ queryKey: ['workers'], queryFn: () => api<Worker[]>('/workers') });
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<RulesConfig>('/admin/settings'), enabled: view === 'people' });
+
+  /** What "Fill open shifts" covers: the week shown, or the calendar month (not the whole grid). */
+  const fillRange = useMemo(() => {
+    if (weekly) return { from: localWallToUtc(weekStart, 0).toISOString(), to: localWallToUtc(addDays(weekStart, 7), 0).toISOString() };
+    const next = DateTime.fromISO(month).plus({ months: 1 }).toISODate()!;
+    return { from: localWallToUtc(month, 0).toISOString(), to: localWallToUtc(next, 0).toISOString() };
+  }, [weekly, weekStart, month]);
 
   const go = (next: Record<string, string>) => setParams({ view, week: weekStart, ...next });
   const openShift = shifts.data?.find((s) => s.id === openShiftId) ?? null;
@@ -155,6 +164,9 @@ export function SchedulePage() {
             {weekHasShifts ? 'Fill in missing shifts from templates' : 'Generate this week from templates'}
           </button>
         )}
+        <button className="secondary" onClick={() => setFilling(true)}>
+          Fill open shifts
+        </button>
         <button
           className="secondary"
           onClick={() => {
@@ -224,6 +236,14 @@ export function SchedulePage() {
 
       {coverage.data && measureRange && <EarlyStartList coverage={coverage.data} />}
 
+      {filling && (
+        <FillDialog
+          from={fillRange.from}
+          to={fillRange.to}
+          period={weekly ? `week of ${localDay(weekStart).toFormat('LLL d')}` : DateTime.fromISO(month).toFormat('LLLL yyyy')}
+          onClose={() => setFilling(false)}
+        />
+      )}
       {adding && (
         <AddShiftDialog
           defaultDate={weekly && (todayLocal() < weekStart || todayLocal() >= addDays(weekStart, 7)) ? weekStart : todayLocal()}
