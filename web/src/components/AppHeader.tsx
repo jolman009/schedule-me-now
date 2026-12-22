@@ -7,6 +7,8 @@ interface Props {
   organizationName: string;
   userName: string;
   isAdmin: boolean;
+  /** Runs the service itself: gets a System link to every business's accounts. */
+  isSystemAdmin: boolean;
   onSignOut: () => void;
 }
 
@@ -64,7 +66,7 @@ function Item({ link, onClick }: { link: Link; onClick?: () => void }) {
  * Wide screens: the full menu in the header.
  * Phones, tablets and narrow windows (1100px and under): one row with a Menu button that opens a side panel.
  */
-export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Props) {
+export function AppHeader({ organizationName, userName, isAdmin, isSystemAdmin, onSignOut }: Props) {
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDialogElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
@@ -94,7 +96,7 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
       <nav aria-label="Main" className="wide-only">
         {(isAdmin ? ADMIN_LINKS : WORKER_LINKS).map((l) => <Item key={l.to} link={l} />)}
       </nav>
-      <AccountMenu userName={userName} role={role} isAdmin={isAdmin} onSignOut={onSignOut} />
+      <AccountMenu userName={userName} role={role} isAdmin={isAdmin} isSystemAdmin={isSystemAdmin} onSignOut={onSignOut} />
 
       <button
         className="menu-btn narrow-only"
@@ -139,6 +141,7 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
             <section>
               <h2>Your account</h2>
               <p className="who">{userName} ({role})</p>
+              {isSystemAdmin && <NavLink to="/system" onClick={close}>System</NavLink>}
               {isAdmin && <NavLink to="/account/alerts" onClick={close}>Alerts on this device</NavLink>}
               <NavLink to="/account/password" onClick={close}>Change password</NavLink>
               <button className="link" onClick={() => { close(); onSignOut(); }}>Sign out</button>
@@ -151,7 +154,7 @@ export function AppHeader({ organizationName, userName, isAdmin, onSignOut }: Pr
 }
 
 /** Wide screens: your name, Alerts on this device, Change password and Sign out behind one Account button, so the page links fit on one row. */
-function AccountMenu({ userName, role, isAdmin, onSignOut }: { userName: string; role: string; isAdmin: boolean; onSignOut: () => void }) {
+function AccountMenu({ userName, role, isAdmin, isSystemAdmin, onSignOut }: { userName: string; role: string; isAdmin: boolean; isSystemAdmin: boolean; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -220,6 +223,7 @@ function AccountMenu({ userName, role, isAdmin, onSignOut }: { userName: string;
             <strong>{userName}</strong>
             <span className="muted">{role}</span>
           </p>
+          {isSystemAdmin && <button role="menuitem" tabIndex={-1} onClick={() => { close(); navigate('/system'); }}>System</button>}
           {isAdmin && <button role="menuitem" tabIndex={-1} onClick={() => { close(); navigate('/account/alerts'); }}>Alerts on this device</button>}
           <button role="menuitem" tabIndex={-1} onClick={() => { close(); navigate('/account/password'); }}>Change password</button>
           <button role="menuitem" tabIndex={-1} onClick={() => { close(); onSignOut(); }}>Sign out</button>

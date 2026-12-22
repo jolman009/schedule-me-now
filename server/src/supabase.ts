@@ -7,7 +7,7 @@
  * needed per request. Admin actions (invite, reset email, delete account) use the
  * project's secret key, which only the server has.
  */
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient, type User as SupabaseUser } from '@supabase/supabase-js';
 import {
   createLocalJWKSet,
   createRemoteJWKSet,
@@ -83,6 +83,10 @@ export interface AuthUserInfo {
   id: string;
   email: string;
   emailConfirmed: boolean;
+  /** Joined through an invitation email rather than signing up. */
+  invited?: boolean;
+  /** Last time they signed in (staying signed in doesn't update it). Null = never. */
+  lastSignInAt?: string | null;
 }
 
 export interface AuthAdmin {
@@ -94,6 +98,8 @@ export interface AuthAdmin {
   deleteUser(authUserId: string): Promise<void>;
   /** null when no such sign-in exists (e.g. it was deleted); throws if Supabase can't be reached. */
   getUser(authUserId: string): Promise<AuthUserInfo | null>;
+  /** Every sign-in in the project, across all businesses. Only for the System page. */
+  listUsers(): Promise<AuthUserInfo[]>;
 }
 
 export class AuthAdminError extends Error {
@@ -104,6 +110,14 @@ export class AuthAdminError extends Error {
     super(message);
   }
 }
+
+const toAuthUserInfo = (u: SupabaseUser): AuthUserInfo => ({
+  id: u.id,
+  email: (u.email ?? '').toLowerCase(),
+  emailConfirmed: !!u.email_confirmed_at,
+  invited: !!u.invited_at,
+  lastSignInAt: u.last_sign_in_at ?? null,
+});
 
 class SupabaseAuthAdmin implements AuthAdmin {
   private client: SupabaseClient | null = null;
@@ -150,7 +164,18 @@ class SupabaseAuthAdmin implements AuthAdmin {
     // "Not found" means the sign-in was deleted; anything else is an outage, not an answer.
     if (error && error.status !== 404) throw new AuthAdminError(`Couldn't reach Supabase Auth: ${error.message}`, 'FAILED');
     if (!data?.user) return null;
-    return { id: data.user.id, email: (data.user.email ?? '').toLowerCase(), emailConfirmed: !!data.user.email_confirmed_at };
+    return toAuthUserInfo(data.user);
+  }
+
+  async listUsers() {
+    const all: AuthUserInfo[] = [];
+    const perPage = 1000;
+    for (let page = 1; ; page++) {
+      const { data, error } = await this.admin.auth.admin.listUsers({ page, perPage });
+      if (error) throw new AuthAdminError(`Couldn't reach Supabase Auth: ${error.message}`, 'FAILED');
+      all.push(...data.users.map(toAuthUserInfo));
+      if (data.users.length < perPage) return all;
+    }
   }
 }
 

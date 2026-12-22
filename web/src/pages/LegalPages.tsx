@@ -86,6 +86,10 @@ export function PrivacyPage() {
         If you are a staff member, your employer’s admins can see, change, export and delete your information, so ask them
         first. You can also contact us.
       </p>
+      <p>
+        To run the service and fix sign-in problems, {operator} can see a list of the accounts in every business: names,
+        email addresses, roles, when each account was created and when it last signed in.
+      </p>
 
       <h2>What we store</h2>
       <ul>

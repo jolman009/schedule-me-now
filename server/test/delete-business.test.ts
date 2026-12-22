@@ -109,6 +109,7 @@ describe('delete this business', () => {
       inviteUser: fakeAdmin.inviteUser.bind(fakeAdmin),
       sendPasswordReset: fakeAdmin.sendPasswordReset.bind(fakeAdmin),
       getUser: fakeAdmin.getUser.bind(fakeAdmin),
+      listUsers: fakeAdmin.listUsers.bind(fakeAdmin),
       deleteUser: async () => {
         throw new AuthAdminError("Couldn't delete the sign-in: Supabase is down", 'FAILED');
       },

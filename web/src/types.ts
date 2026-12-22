@@ -9,6 +9,8 @@ export interface User {
   workerId: string | null;
   /** Created the business; can't be removed by other admins. */
   isOwner: boolean;
+  /** Runs Schedule Me Now itself: shows the System link (the server checks access again). */
+  isSystemAdmin?: boolean;
   organizationId: string;
   organizationName: string;
   /** The business's time zone; everything is shown in it. */

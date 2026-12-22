@@ -5,6 +5,7 @@ import { HttpError, ah, config, findAppUser, prisma, requireAuth, requireIdentit
 import { createBusiness, loadAssignments, toTimes } from '../schedule';
 import { getAuthAdmin, supabaseConfig } from '../supabase';
 import { timezoneSchema, weekStartsOnSchema } from './admin';
+import { isSystemAdminEmail } from './system';
 
 /**
  * Sign-up, sign-in, email verification and password resets happen in the browser
@@ -65,6 +66,8 @@ authRouter.get(
         organizationName: u.organization.name,
         tz: u.organization.timezone,
         weekStartsOn: u.organization.weekStartsOn,
+        // Only decides whether the System link shows; the System API does its own, stricter check.
+        ...(isSystemAdminEmail(req.identity!.email) && { isSystemAdmin: true }),
       },
     });
   }),

@@ -20,6 +20,7 @@ import { activityRouter } from './routes/activity';
 import { exportAllRouter } from './routes/exportAll';
 import { aiRouter } from './routes/ai';
 import { pushRouter } from './routes/push';
+import { systemRouter } from './routes/system';
 
 /** Standard protections on every response. */
 const securityHeaders: express.RequestHandler = (_req, res, next) => {
@@ -81,6 +82,7 @@ export function createApp() {
   app.use('/api/attention', attentionRouter);
   app.use('/api/ai', aiRouter);
   app.use('/api/push', pushRouter);
+  app.use('/api/system', systemRouter);
   app.use('/api', scheduleRouter);
 
   // In production, serve the built React app from the same origin.

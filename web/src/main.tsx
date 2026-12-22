@@ -14,6 +14,7 @@ import { TimeOffPage } from './pages/TimeOffPage';
 import { ShiftRequestsPage } from './pages/ShiftRequestsPage';
 import { AttentionPage } from './pages/AttentionPage';
 import { AlertsPage } from './pages/AlertsPage';
+import { SystemPage } from './pages/SystemPage';
 import { resyncPush } from './push';
 import {
   ForgotPasswordPage,
@@ -91,7 +92,7 @@ function Shell() {
     <>
       <a href="#main" className="skip-link">Skip to content</a>
       {sup && <PushResync />}
-      <AppHeader organizationName={user.organizationName} userName={user.name} isAdmin={sup} onSignOut={() => void signOut()} />
+      <AppHeader organizationName={user.organizationName} userName={user.name} isAdmin={sup} isSystemAdmin={!!user.isSystemAdmin} onSignOut={() => void signOut()} />
       <main id="main">
         <Routes>
           {sup ? (
@@ -112,6 +113,7 @@ function Shell() {
           ) : (
             <Route path="/" element={<MyShiftsPage />} />
           )}
+          {user.isSystemAdmin && <Route path="/system" element={<SystemPage />} />}
           <Route path="/account/password" element={<SetPasswordPage mode="change" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -40,6 +40,7 @@ setting's value.
 | `PORT` | No | No | ✓ | | | Port to listen on. Default 4000; the container sets 80 for Vercel. |
 | `SITE_TZ` | No | No | ✓ | optional | | Time zone offered to new businesses, e.g. `America/Chicago` (each business then picks its own). |
 | `NOTIFY_QUIET` | No | No | ✓ | | | `true` stops alerts being echoed to the console. Alerts are still saved. |
+| `SYSTEM_ADMIN_EMAIL` | No | No | optional | ✓ for the System page | | The one email address that can open the **System** page (`/system`), which lists the accounts in every business. It must be the verified email of an account that belongs to a business. Unset, the page is off for everyone. |
 | `LOG_LEVEL` | No | No | optional | optional | | How much the server logs: `debug`, `info` (default), `warn`, `error` or `silent`. Tests default to `silent`. |
 | `ANTHROPIC_API_KEY` | No | **Yes** | optional | ✓ for AI help | | Claude API key (`sk-ant-…`) from the Claude Console. Without it, AI help is unavailable and everything else works. Each business still has to turn AI help on in Settings. |
 | `AI_DISABLED` | No | No | optional | optional | | `1` turns AI help off for every business, whatever their settings. |
