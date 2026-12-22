@@ -389,12 +389,13 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 40px; align-items: center;
 }
 .hero > * { grid-column: 1; }
-.hero .hero-mark { grid-column: 2; grid-row: 1 / span 3; width: clamp(160px, 22vw, 260px); height: auto; }
+.hero .hero-mark { grid-column: 2; grid-row: 1 / span 4; width: clamp(160px, 22vw, 260px); height: auto; }
 @media (max-width: 700px) {
   .hero { grid-template-columns: 1fr; }
   .hero .hero-mark { grid-column: 1; grid-row: auto; order: -1; width: 112px; margin-bottom: 16px; }
 }
 .hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; margin: 0 0 16px; }
+.hero-worker { margin: 20px 0 0; }
 .hero .lede { font-size: 1.2rem; color: var(--muted); margin: 0 0 24px; }
 .btn.big { font-size: 1.05rem; padding: 12px 20px; min-height: 52px; }
 .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
