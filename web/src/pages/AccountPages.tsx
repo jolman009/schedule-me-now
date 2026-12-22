@@ -10,6 +10,9 @@ import type { User } from '../types';
 
 export const MIN_PASSWORD = 10;
 
+/** Stratos Workforce, the separate site where workers sign in to see shifts, clock in and send requests. */
+const WORKER_SITE_URL = 'https://stratos-workforce.vercel.app/';
+
 // ---------- shared bits ----------
 function AuthCard({ title, children, wide = false }: { title: string; children: ReactNode; wide?: boolean }) {
   return (
@@ -112,6 +115,9 @@ export function LandingPage() {
             <Link className="btn big" to="/signup">Create your free account</Link>
             <Link className="btn secondary big" to="/signin">Sign in</Link>
           </div>
+          <p className="hero-worker">
+            Here to see your shifts or clock in? <a href={WORKER_SITE_URL} style={{ whiteSpace: 'nowrap' }}>Worker sign in</a>
+          </p>
         </section>
 
         <section aria-labelledby="features-h" className="features">
@@ -199,6 +205,9 @@ export function SignInPage() {
       <p className="row spread" style={{ marginTop: 12 }}>
         <Link to="/forgot-password">Forgot password?</Link>
         <Link to="/signup">Create an account</Link>
+      </p>
+      <p className="muted" style={{ marginBottom: 0 }}>
+        Here to see your shifts or clock in? <a href={WORKER_SITE_URL} style={{ whiteSpace: 'nowrap' }}>Worker sign in</a>
       </p>
     </AuthCard>
   );
