@@ -63,6 +63,10 @@ export class FakeAuthAdmin implements AuthAdmin {
     this.deleted.push(authUserId);
   }
 
+  async listUsers() {
+    return [...this.users.values()];
+  }
+
   async getUser(authUserId: string) {
     return this.users.get(authUserId) ?? null;
   }

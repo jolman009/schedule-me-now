@@ -18,7 +18,7 @@ export const LEGAL = {
   /** Where the database and hosting are, e.g. "the United States". Check the Supabase project's region. */
   dataLocation: 'the United States (East US, Virginia)',
   /** The date this version takes effect, written out, e.g. "January 5, 2027". */
-  effectiveDate: 'December 17, 2026',
+  effectiveDate: 'December 22, 2026',
 };
 
 /** True once every required detail is filled in. */

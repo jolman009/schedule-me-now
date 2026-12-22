@@ -159,6 +159,13 @@ export function checkSettings(env: Env = process.env): SettingsReport {
     errors.push('NOTIFY_QUIET must be true or false.');
   }
 
+  // ---- System page (optional) ----
+  // Whoever has this email can see every business's accounts. Unset = nobody can.
+  const systemAdmin = get('SYSTEM_ADMIN_EMAIL');
+  if (systemAdmin && !/^[^\s@,;]+@[^\s@,;]+$/.test(systemAdmin)) {
+    warnings.push('SYSTEM_ADMIN_EMAIL must be one email address. The System page stays off until it is fixed.');
+  }
+
   // ---- AI help (optional) ----
   // Without a key, AI help is simply unavailable; the rest of the app is unaffected.
   const anthropic = get('ANTHROPIC_API_KEY');

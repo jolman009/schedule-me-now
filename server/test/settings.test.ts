@@ -49,6 +49,13 @@ describe('start-up settings check', () => {
     expect(checkSettings(rest)).toEqual({ errors: [], warnings: [] });
   });
 
+  it('warns when SYSTEM_ADMIN_EMAIL isn’t one email address', () => {
+    expect(checkSettings({ ...good, SYSTEM_ADMIN_EMAIL: 'me@example.com' }).warnings).toEqual([]);
+    for (const v of ['me', 'a@example.com, b@example.com']) {
+      expect(checkSettings({ ...good, SYSTEM_ADMIN_EMAIL: v }).warnings[0]).toMatch(/^SYSTEM_ADMIN_EMAIL/);
+    }
+  });
+
   it('refuses a secret key in the publishable slot, and the reverse', () => {
     expect(checkSettings({ ...good, SUPABASE_PUBLISHABLE_KEY: 'sb_secret_x' }).errors[0]).toMatch(/SECRET key/);
     expect(checkSettings({ ...good, SUPABASE_PUBLISHABLE_KEY: legacyKey('service_role') }).errors[0]).toMatch(/SECRET key/);
