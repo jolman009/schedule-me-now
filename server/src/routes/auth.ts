@@ -112,6 +112,8 @@ authRouter.post(
         organizationName: org.name,
         tz: org.timezone,
         weekStartsOn: org.weekStartsOn,
+        // Same flag as /me: the app uses this reply as is, without asking /me again.
+        ...(isSystemAdminEmail(identity.email) && { isSystemAdmin: true }),
       },
     });
   }),

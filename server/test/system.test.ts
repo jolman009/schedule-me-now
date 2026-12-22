@@ -84,6 +84,21 @@ describe('who can open it', () => {
     expect((await me(system)).isSystemAdmin).toBe(true);
     expect(await me(rival)).not.toHaveProperty('isSystemAdmin');
   });
+
+  it('shows the link straight after that person sets up their business, without a reload', async () => {
+    process.env.SYSTEM_ADMIN_EMAIL = 'new@sys-fresh.example';
+    const setUp = async (id: string, email: string) => {
+      fakeAdmin.addUser(id, email, true);
+      const res = await request(app)
+        .post('/api/auth/onboarding')
+        .set(as(await tokenFor(id, email)))
+        .send({ businessName: 'Sys Fresh', yourName: 'Fay', timezone: 'America/Denver' });
+      expect(res.status).toBe(201);
+      return res.body.user;
+    };
+    expect((await setUp('sys-fresh-auth', 'new@sys-fresh.example')).isSystemAdmin).toBe(true);
+    expect(await setUp('sys-other-auth', 'other@sys-fresh.example')).not.toHaveProperty('isSystemAdmin');
+  });
 });
 
 describe('what it shows', () => {
