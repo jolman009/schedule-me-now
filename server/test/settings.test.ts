@@ -56,6 +56,13 @@ describe('start-up settings check', () => {
     }
   });
 
+  it('warns when GOOGLE_SIGN_IN isn’t true or false', () => {
+    for (const v of ['true', 'false']) expect(checkSettings({ ...good, GOOGLE_SIGN_IN: v })).toEqual({ errors: [], warnings: [] });
+    for (const v of ['1', 'yes', 'TRUE']) {
+      expect(checkSettings({ ...good, GOOGLE_SIGN_IN: v }).warnings[0]).toMatch(/^GOOGLE_SIGN_IN/);
+    }
+  });
+
   it('refuses a secret key in the publishable slot, and the reverse', () => {
     expect(checkSettings({ ...good, SUPABASE_PUBLISHABLE_KEY: 'sb_secret_x' }).errors[0]).toMatch(/SECRET key/);
     expect(checkSettings({ ...good, SUPABASE_PUBLISHABLE_KEY: legacyKey('service_role') }).errors[0]).toMatch(/SECRET key/);

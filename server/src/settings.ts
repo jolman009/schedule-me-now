@@ -159,6 +159,12 @@ export function checkSettings(env: Env = process.env): SettingsReport {
     errors.push('NOTIFY_QUIET must be true or false.');
   }
 
+  // ---- Google sign-in (optional) ----
+  const google = get('GOOGLE_SIGN_IN');
+  if (google && google !== 'true' && google !== 'false') {
+    warnings.push('GOOGLE_SIGN_IN must be true or false. "Continue with Google" stays off until it is fixed.');
+  }
+
   // ---- System page (optional) ----
   // Whoever has this email can see every business's accounts. Unset = nobody can.
   const systemAdmin = get('SYSTEM_ADMIN_EMAIL');

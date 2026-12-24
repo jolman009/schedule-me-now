@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { api, setUnauthorizedHandler, tokenStore } from './api';
+import { readGoogleReturn } from './googleSignIn';
 import { turnOffForSignOut } from './push';
 import { getSupabase } from './supabase';
 import { setBusinessTz, setBusinessWeekStart } from './time';
@@ -22,11 +23,17 @@ interface AuthState {
   email: string | null;
   needsOnboarding: boolean;
   recovery: 'reset' | 'invite' | null;
+  /** Why "Continue with Google" didn't finish, shown once on the page they return to. */
+  googleError: string | null;
+  clearGoogleError: () => void;
   refreshMe: () => Promise<void>;
   setUser: (u: User) => void;
   clearRecovery: () => void;
   signOut: (reason?: string) => Promise<void>;
 }
+
+/** Back from Google? Read once as the page loads, before the router and supabase-js use the address. */
+const googleReturn = readGoogleReturn();
 
 const AuthContext = createContext<AuthState>(null!);
 
@@ -35,7 +42,7 @@ function linkTypeFromUrl(): 'reset' | 'invite' | null {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
   const type = params.get('type');
   if (type === 'recovery') return 'reset';
-  if (type === 'invite') return 'invite';
+  if (type === 'invite' || googleReturn.backToInvite) return 'invite';
   return null;
 }
 
@@ -47,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(null);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [recovery, setRecovery] = useState<'reset' | 'invite' | null>(() => linkTypeFromUrl());
+  const [googleError, setGoogleError] = useState(googleReturn.error);
   const lastToken = useRef<string | null>(null);
 
   const setUser = useCallback((u: User) => {
@@ -152,6 +160,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email,
         needsOnboarding,
         recovery,
+        googleError,
+        clearGoogleError: () => setGoogleError(null),
         refreshMe,
         setUser,
         clearRecovery: () => setRecovery(null),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { prisma } from '../src/infra';
+import { config, prisma } from '../src/infra';
 import { demoToken, fakeAdmin, tokenFor } from './auth-helpers';
 
 const app = createApp();
@@ -11,8 +11,18 @@ describe('public config', () => {
   it('exposes only the public Supabase settings', async () => {
     const res = await request(app).get('/api/public-config');
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body).sort()).toEqual(['defaultTimezone', 'supabasePublishableKey', 'supabaseUrl']);
+    expect(Object.keys(res.body).sort()).toEqual(['defaultTimezone', 'googleSignIn', 'supabasePublishableKey', 'supabaseUrl']);
     expect(JSON.stringify(res.body)).not.toMatch(/secret|service_role/i);
+  });
+
+  it('offers Google sign-in only when it is switched on', async () => {
+    expect((await request(app).get('/api/public-config')).body.googleSignIn).toBe(false);
+    config.googleSignIn = true;
+    try {
+      expect((await request(app).get('/api/public-config')).body.googleSignIn).toBe(true);
+    } finally {
+      config.googleSignIn = false;
+    }
   });
 });
 
