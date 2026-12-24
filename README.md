@@ -5,7 +5,7 @@ A shift-scheduling web app for small businesses whose site must **never be unatt
 It It shows every minute of the week, flags any gap with exact start and end times, and treats early arrivals for overnight shifts as planned handoff overlap. It records the hours for pay review but never counts them as a conflict.
 
 - **Stack:** React + TypeScript (Vite) · Node/Express · Prisma + PostgreSQL (Docker locally, Supabase in production) · deployed to Vercel by GitHub Actions
-- **Sign-in:** Supabase Auth (email + password, email verification, password resets and invitations by email)
+- **Sign-in:** Supabase Auth (email + password or Google, email verification, password resets and invitations by email)
 - **Time zone:** each business chooses one (default `America/Chicago`). All times are stored in UTC and shown in the business's time zone.
 - **Tests:** 34 unit tests for the core time and coverage logic, plus 55 API, security and business-isolation tests
 - **What's next:** see [ROADMAP.md](ROADMAP.md) (custom shift blocks and opening hours come next)
@@ -323,7 +323,15 @@ The deploy job uses a GitHub **environment** named `production`, which is create
 - **Emails → SMTP Settings:** turn on **custom SMTP** (for example Resend, Postmark or SendGrid, sending from your own domain). Supabase's built-in email only reaches members of your Supabase team and sends a handful per hour, so real customers won't get their confirmation emails without it.
 - **JWT Keys:** the newer asymmetric signing keys are recommended. If the project still uses the legacy shared secret, also set `SUPABASE_JWT_SECRET` in Vercel.
 
-**6. Demo data:** don't seed production. Sign up on the live site instead; each new account gets its own empty business.
+**6. Google sign-in** (optional). Do these in order; the button stays hidden until the last one:
+- **Google Cloud** (console.cloud.google.com → your project → Google Auth Platform): fill in the app name and support email, choose **External** users, and publish the app so it isn't limited to test users. Only the basic scopes are needed: `openid`, email and profile.
+- **Google Cloud → Clients → Create client → Web application:** under *Authorized redirect URIs* add `https://<your project>.supabase.co/auth/v1/callback`. Copy the client ID and secret.
+- **Supabase → Authentication → Sign In / Providers → Google:** turn it on and paste both in. Keep the secret out of Git and chat.
+- **Supabase → Authentication → URL Configuration → Redirect URLs:** allow this site and the worker site, e.g. `https://schedule-me-now.vercel.app/**` and `https://stratos-workforce.vercel.app/**`.
+- **Vercel:** set `GOOGLE_SIGN_IN` to `true` for Production and redeploy.
+- **Check with real accounts:** an existing admin, an existing worker, an invitation that hasn't been accepted, and a Gmail nobody invited.
+
+**7. Demo data:** don't seed production. Sign up on the live site instead; each new account gets its own empty business.
 
 ### Running the container elsewhere
 

@@ -95,7 +95,8 @@ export function PrivacyPage() {
       <ul>
         <li>
           <strong>Accounts:</strong> email address, name and role (admin or worker). Passwords are handled by our sign-in
-          provider. We never see or store them.
+          provider. We never see or store them. If you choose “Continue with Google”, Google sends our sign-in provider
+          your name, email address and profile picture. We never see your Google password.
         </li>
         <li>
           <strong>Business settings:</strong> business name, time zone, scheduling and time-off rules, paid holidays and
@@ -147,6 +148,10 @@ export function PrivacyPage() {
         <li>
           <strong>Supabase</strong> stores the database, handles sign-in and sends sign-in emails (confirmations,
           invitations and password resets).
+        </li>
+        <li>
+          <strong>Google</strong> confirms who you are, only if you choose “Continue with Google”. It learns that you signed
+          in to Schedule Me Now, but not what you do in it.
         </li>
         <li>
           <strong>Vercel</strong> hosts the apps and keeps the technical request logs.

@@ -11,6 +11,8 @@ export const config = {
   corsOrigin: (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(',').map((s) => s.trim()),
   /** Time zone for new businesses until they pick their own. */
   defaultTz: process.env.SITE_TZ ?? 'America/Chicago',
+  /** Show "Continue with Google" on both sites. Google must be set up in Supabase first. */
+  googleSignIn: process.env.GOOGLE_SIGN_IN?.trim() === 'true',
   notifyQuiet: process.env.NOTIFY_QUIET === 'true' || process.env.NODE_ENV === 'test',
 };
 

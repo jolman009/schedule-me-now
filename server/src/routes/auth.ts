@@ -37,6 +37,7 @@ publicConfigRouter.get('/', (_req, res) => {
     supabaseUrl: supabaseConfig.url,
     supabasePublishableKey: supabaseConfig.publishableKey,
     defaultTimezone: config.defaultTz,
+    googleSignIn: config.googleSignIn,
   });
 });
 

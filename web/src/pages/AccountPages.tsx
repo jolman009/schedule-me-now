@@ -2,7 +2,8 @@ import { FormEvent, ReactNode, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
-import { appOrigin, getSupabase } from '../supabase';
+import { appOrigin, getSupabase, publicSettings } from '../supabase';
+import { GoogleButton } from '../components/GoogleButton';
 import { WeekStartSelect } from '../components/WeekStartSelect';
 import { BrandLockup } from '../components/Brand';
 import { LegalFooter } from './LegalPages';
@@ -189,6 +190,7 @@ export function SignInPage() {
   return (
     <AuthCard title="Sign in">
       {reason && <p className="issue warning" role="status">{reason}</p>}
+      <GoogleButton from="signin" />
       <form onSubmit={submit}>
         <Field id="si-email" label="Email" type="email" autoComplete="username" value={email} onChange={setEmail} />
         <Field id="si-password" label="Password" type="password" autoComplete="current-password" value={password} onChange={setPassword} />
@@ -264,6 +266,7 @@ export function SignUpPage() {
 
   return (
     <AuthCard title="Create your account">
+      <GoogleButton from="signin" />
       <form onSubmit={submit} noValidate>
         <Field id="su-email" label="Work email" type="email" autoComplete="username" value={email} onChange={setEmail} />
         <Field
@@ -376,7 +379,8 @@ export function SetPasswordPage({ mode }: { mode: 'reset' | 'invite' | 'change' 
   const type = show ? 'text' : 'password';
   return (
     <AuthCard title={titles[mode]}>
-      {mode === 'invite' && <p>You’ve been invited to a team schedule{email ? <> as <strong>{email}</strong></> : null}. Choose a password to finish.</p>}
+      {mode === 'invite' && <p>You’ve been invited to a team schedule{email ? <> as <strong>{email}</strong></> : null}. Choose a password{publicSettings.googleSignIn && ' or continue with Google'} to finish.</p>}
+      {mode === 'invite' && <GoogleButton from="invite" />}
       {done && mode === 'change' ? (
         <>
           <p className="issue warning" role="status" style={{ background: 'var(--ok-bg)', color: 'var(--ok)', borderColor: 'var(--ok)' }}>
@@ -435,6 +439,7 @@ function zoneLabel(tz: string) {
 
 export function OnboardingPage() {
   const { email, setUser, signOut } = useAuth();
+  const navigate = useNavigate();
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const allZones = useMemo(() => {
     const list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? COMMON_ZONES;
@@ -467,6 +472,15 @@ export function OnboardingPage() {
         Signed in as <strong>{email}</strong>. You’ll be the owner and first admin. You start with a ready-made 24/7 shift
         pattern you can change later.
       </p>
+      <div className="issue warning">
+        <p style={{ marginTop: 0 }}>
+          <strong>Joining a team that already uses Schedule Me Now?</strong> Don’t set up a business. Use the email you were
+          invited with, or ask your manager to invite <strong>{email}</strong>.
+        </p>
+        <button type="button" className="secondary small" onClick={() => void signOut().then(() => navigate('/signin', { replace: true }))}>
+          Use a different account
+        </button>
+      </div>
       <form onSubmit={submit}>
         <Field id="ob-business" label="Business name" value={businessName} onChange={setBusinessName} autoComplete="organization" />
         <Field id="ob-name" label="Your name" value={yourName} onChange={setYourName} autoComplete="name" />
@@ -490,13 +504,12 @@ export function OnboardingPage() {
           <button type="submit" disabled={busy || !businessName.trim() || !yourName.trim()}>
             {busy ? 'Creating…' : 'Create business'}
           </button>
-          <button type="button" className="secondary" onClick={() => void signOut()}>Sign out</button>
         </div>
+        <p className="muted" style={{ fontSize: '0.85rem', marginBottom: 0 }}>
+          By creating a business, you agree to the <Link to="/terms">Terms of service</Link> and the{' '}
+          <Link to="/privacy">Privacy notice</Link>.
+        </p>
       </form>
-      <p className="muted" style={{ fontSize: '0.85rem', marginTop: 12 }}>
-        Expecting to join someone else’s business? Ask its admin to invite <strong>{email}</strong>, then open the
-        invitation email.
-      </p>
     </AuthCard>
   );
 }

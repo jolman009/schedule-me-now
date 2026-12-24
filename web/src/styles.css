@@ -166,6 +166,9 @@ button, .btn {
   text-decoration: none;
 }
 button.secondary, .btn.secondary { background: transparent; color: var(--primary); }
+button.google { width: 100%; justify-content: center; gap: 10px; background: #fff; color: #1f1f1f; border-color: #747775; }
+.or-line { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+.or-line::before, .or-line::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
 button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
 button.small { min-height: 34px; padding: 4px 10px; font-size: 0.9rem; }
