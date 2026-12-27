@@ -40,6 +40,13 @@ export interface Org {
 export type AssignmentRow = Assignment & { shift: Shift; worker: Worker };
 export type WorkerRow = Worker & { availability: Availability[]; timeOff: TimeOff[] };
 
+/** A shift or template may only point at one of this business's own positions. */
+export async function assertPosition(org: Org, positionId: string | null | undefined) {
+  if (positionId && !(await prisma.position.findFirst({ where: { id: positionId, organizationId: org.organizationId } }))) {
+    throw new HttpError(400, 'Unknown position');
+  }
+}
+
 // ---------- settings ----------
 export async function getRules(org: Org): Promise<RulesConfig> {
   const row = await prisma.setting.findUnique({

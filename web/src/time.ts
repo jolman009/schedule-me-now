@@ -24,6 +24,8 @@ export const weekdayOrder = () => Array.from({ length: 7 }, (_, i) => ((business
 // Shared helpers, always in the business's time zone. Import these from '../time',
 // not straight from '@shift/core' (which would default to America/Chicago).
 export const fmtRange = (start: Date | number, end: Date | number) => core.fmtRange(start, end, businessTz);
+/** Hours in a few characters, e.g. "1–5p". */
+export const compactRange = (start: number, end: number) => core.compactRange(start, end, businessTz);
 export const addDays = (localDate: string, days: number) => core.addDays(localDate, days, businessTz);
 /** First day (YYYY-MM-DD) of the business week containing `d`. */
 export const weekStartOf = (d: Date | number | string) => core.weekStartOf(d, businessTz, businessWeekStart);

@@ -1,8 +1,9 @@
 
+import { groupShiftBlocks, rowNames, type ShiftBlock } from '@shift/core';
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
 import { addDays, inTz, localDay, splitByLocalDay, todayLocal, weekStartOf, weekdayOrder } from '../time';
-import { activeAssignments, isOpen, shiftAriaLabel } from './WeekView';
+import { blockDay, blockLabel } from './BlockCard';
 
 interface Props {
   month: string; // YYYY-MM-01
@@ -23,6 +24,7 @@ export function monthGridRange(month: string) {
 
 export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: Props) {
   const { start, end } = monthGridRange(month);
+  const blocks = groupShiftBlocks(shifts);
   const days: string[] = [];
   for (let d = start; d < end; d = addDays(d, 1)) days.push(d);
   const monthNum = DateTime.fromISO(month).month;
@@ -36,12 +38,13 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
       ))}
       {days.map((d) => {
         const dt = localDay(d);
-        const starting = shifts.filter((s) => s.localDate === d);
+        const starting = blocks.filter((b) => blockDay(b) === d);
         // Overnight shifts that started yesterday also appear on this day.
-        const continuing = shifts.filter(
-          (s) => s.localDate !== d && splitByLocalDay(new Date(s.startUtc), new Date(s.endUtc)).some((p) => p.localDate === d),
+        const continuing = blocks.filter(
+          (b) => blockDay(b) !== d && splitByLocalDay(b.start, b.end).some((p) => p.localDate === d),
         );
-        const openCount = starting.filter(isOpen).length;
+        const shiftCount = starting.reduce((n, b) => n + b.shifts.length, 0);
+        const openCount = starting.reduce((n, b) => n + b.rows.filter((r) => r.kind === 'open').length, 0);
         return (
           <div
             key={d}
@@ -54,22 +57,38 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
             </button>
             {gapDays.has(d) && <span className="badge danger" style={{ marginLeft: 4 }}>GAP</span>}
             <span className="count">
-              {starting.length} shifts{openCount ? `, ${openCount} open` : ''}
+              {shiftCount} shifts{openCount ? `, ${openCount} open` : ''}
             </span>
-            {continuing.map((s) => (
-              <button key={`c-${s.id}`} className={`chip ${isOpen(s) ? 'open' : ''}`} style={{ background: isOpen(s) ? undefined : activeAssignments(s)[0].worker.color }} onClick={() => onOpenShift(s)} aria-label={shiftAriaLabel(s) + ' (continued from previous day)'}>
-                ↳ {isOpen(s) ? 'OPEN' : activeAssignments(s)[0].worker.name.split(' ')[0]} until {inTz(s.endUtc).toFormat('ha')}
-              </button>
+            {continuing.map((b) => (
+              <MonthBlock key={`c-${b.key}`} block={b} time={`↳ to ${inTz(b.end).toFormat('ha')}`} onOpenShift={onOpenShift} />
             ))}
-            {starting.map((s) => (
-              <button key={s.id} className={`chip ${isOpen(s) ? 'open' : ''}`} style={{ background: isOpen(s) ? undefined : activeAssignments(s)[0].worker.color }} onClick={() => onOpenShift(s)} aria-label={shiftAriaLabel(s)}>
-                {inTz(s.startUtc).toFormat('ha')} {isOpen(s) ? 'OPEN' : activeAssignments(s).map((a) => a.worker.name.split(' ')[0]).join(', ')}
-                {splitByLocalDay(new Date(s.startUtc), new Date(s.endUtc)).length > 1 && ' →'}
-              </button>
+            {starting.map((b) => (
+              <MonthBlock key={b.key} block={b} time={inTz(b.start).toFormat('ha')} overnight={splitByLocalDay(b.start, b.end).length > 1} onOpenShift={onOpenShift} />
             ))}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** One block of time: its start, then each person on their own color. */
+function MonthBlock({ block, time, overnight, onOpenShift }: { block: ShiftBlock<Shift>; time: string; overnight?: boolean; onOpenShift: (s: Shift) => void }) {
+  const names = rowNames(block.rows);
+  return (
+    <div className="month-block" role="group" aria-label={blockLabel(block)} title={blockLabel(block)}>
+      <span className="month-time">{time}{overnight && ' →'}</span>
+      {block.rows.map((r, i) => (
+        <button
+          key={r.key}
+          className={`chip ${r.kind === 'open' ? 'open' : ''}`}
+          style={r.kind === 'person' ? { background: r.color } : undefined}
+          onClick={() => onOpenShift(block.shifts.find((s) => s.id === r.shiftId)!)}
+          aria-label={`${r.kind === 'person' ? r.name : `OPEN, ${r.spots} to fill`}, ${r.job}, ${time}`}
+        >
+          {names[i]}
+        </button>
+      ))}
     </div>
   );
 }

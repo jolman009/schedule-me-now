@@ -112,7 +112,7 @@ export function useGapGuard() {
 }
 
 // ---------- modal (native <dialog>: focus trap + Esc for free) ----------
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, className, children }: { title: string; onClose: () => void; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
@@ -126,7 +126,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose]);
   const titleId = `dlg-${title.replace(/\W+/g, '-')}`;
   return (
-    <dialog ref={ref} aria-labelledby={titleId}>
+    <dialog ref={ref} className={className} aria-labelledby={titleId}>
       <div className="dialog-body">
         <div className="dialog-head">
           <h2 id={titleId} style={{ marginTop: 0 }}>{title}</h2>

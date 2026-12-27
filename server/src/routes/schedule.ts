@@ -13,8 +13,9 @@ import {
 } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
 import { notifyOpenShift, notifyWorker } from '../notify';
-import { applySwap, assertNoErrors, getAssignment, getShift, recordCallout, validateFor, validateSwap } from '../assignmentRules';
+import { applySwap, assertNoErrors, getAssignment, getShift, recordCallout, validateFor, validateOnShift, validateSwap } from '../assignmentRules';
 import {
+  assertPosition,
   coverageFor,
   generateWeekShifts,
   getRules,
@@ -41,8 +42,9 @@ scheduleRouter.get(
     const { from, to } = rangeSchema.parse(req.query);
     const shifts = await prisma.shift.findMany({
       where: { organizationId: req.user!.organizationId, startUtc: { lt: to }, endUtc: { gt: from } },
-      include: { template: true, assignments: { include: { worker: true }, orderBy: { createdAt: 'asc' } } },
-      orderBy: { startUtc: 'asc' },
+      include: { template: true, position: true, assignments: { include: { worker: true }, orderBy: { createdAt: 'asc' } } },
+      // Shifts that start together keep the order they were added, so rows don't jump around.
+      orderBy: [{ startUtc: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
     // Earnings per person on the shift (this router is admin-only, so wages never reach workers).
     const pay = await payFor(req.user!, from, to);
@@ -91,7 +93,10 @@ scheduleRouter.post(
   }),
 );
 
-/** One-off extra shift (e.g. to plug a gap). */
+/**
+ * One-off extra shift (e.g. to plug a gap). With `workerId`, that person is put on it in the
+ * same step: if they can't work it, nothing is saved, so no empty shift is left behind.
+ */
 scheduleRouter.post(
   '/shifts',
   ah(async (req, res) => {
@@ -104,23 +109,37 @@ scheduleRouter.post(
         positionId: z.string().max(64).nullable().optional(),
         headcount: z.number().int().min(1).max(50).default(1),
         breakMinutes: z.number().int().min(0).max(240).default(0),
+        workerId: z.string().max(64).optional(),
       })
       .refine((v) => v.endUtc > v.startUtc, 'End must be after start')
       .parse(req.body);
+    const { workerId, ...details } = body;
     const org = req.user!;
+    await assertPosition(org, body.positionId);
+    const issues = workerId
+      ? await validateOnShift(org, { ...details, id: 'new', template: null, assignments: [] }, { workerId })
+      : [];
+    assertNoErrors(issues);
     const { DateTime } = await import('luxon');
     const local = DateTime.fromJSDate(body.startUtc, { zone: org.tz });
     const shift = await prisma.shift.create({
       data: {
-        ...body,
+        ...details,
         organizationId: org.organizationId,
         localDate: local.toISODate()!,
         weekStart: weekStartOf(body.startUtc, org.tz, org.weekStartsOn),
+        ...(workerId && { assignments: { create: { organizationId: org.organizationId, workerId } } }),
       },
+      include: { assignments: { include: { worker: true } } },
     });
-    await audit(org, 'shift.create', 'Shift', shift.id, `Created extra shift ${shift.name}`, undefined, shift);
-    await notifyOpenShift(org, shift, 'new extra shift');
-    res.status(201).json(shift);
+    const { assignments, ...created } = shift;
+    await audit(org, 'shift.create', 'Shift', shift.id, `Created extra shift ${shift.name}`, undefined, created);
+    for (const a of assignments) {
+      await audit(org, 'assignment.create', 'Assignment', a.id, `Assigned ${a.worker.name} to ${shift.name} (${shift.localDate})`, undefined, a);
+      await notifyWorker(org, 'ASSIGNED', a.worker, shift);
+    }
+    if (assignments.length < shift.headcount) await notifyOpenShift(org, shift, 'new extra shift');
+    res.status(201).json({ ...created, warnings: issues.filter((i) => i.severity === 'warning') });
   }),
 );
 

@@ -30,15 +30,31 @@ export async function getAssignment(org: Org, id: string) {
   return a;
 }
 
-/** Run all validation for putting a worker on a shift with optional actual times. */
-export async function validateFor(org: Org, params: {
+interface AssignmentCheck {
   workerId: string;
-  shiftId: string;
   actualStart?: Date | null;
   actualEnd?: Date | null;
   ignoreAssignmentIds?: string[];
-}): Promise<Issue[]> {
-  const shift = await getShift(org, params.shiftId);
+}
+
+/** What the checks need to know about a shift, so one that isn't saved yet can be checked too. */
+export interface ShiftToCheck {
+  id: string;
+  name: string;
+  startUtc: Date;
+  endUtc: Date;
+  headcount: number;
+  template: { earlyStartAllowed: boolean; maxEarlyStartMinutes: number } | null;
+  assignments: { id: string; status: string; workerId: string }[];
+}
+
+/** Run all validation for putting a worker on a shift with optional actual times. */
+export async function validateFor(org: Org, params: AssignmentCheck & { shiftId: string }): Promise<Issue[]> {
+  return validateOnShift(org, await getShift(org, params.shiftId), params);
+}
+
+/** The same checks for a shift already in hand (e.g. one about to be created). */
+export async function validateOnShift(org: Org, shift: ShiftToCheck, params: AssignmentCheck): Promise<Issue[]> {
   // getWorker 404s for a worker from another business, so they can't be assigned here.
   const worker = await getWorker(org, params.workerId);
   const rules = await getRules(org);

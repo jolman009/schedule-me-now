@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { CoverageHours, assertValidCoverageHours, computeCrossesMidnight, parseHHMM, validateTemplates } from '@shift/core';
 import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '../infra';
-import { getCoverageHours, saveCoverageHours, toTemplateDef, type Org } from '../schedule';
+import { assertPosition, getCoverageHours, saveCoverageHours, toTemplateDef, type Org } from '../schedule';
 
 export const templatesRouter = Router();
 templatesRouter.use(requireAuth, requireSupervisor);
@@ -50,13 +50,6 @@ async function getPosition(org: Org, id: string) {
   const p = await prisma.position.findFirst({ where: { id, organizationId: org.organizationId } });
   if (!p) throw new HttpError(404, 'Position not found');
   return p;
-}
-
-/** A template may only point at one of this business's own positions. */
-async function assertPosition(org: Org, positionId: string | null | undefined) {
-  if (positionId && !(await prisma.position.findFirst({ where: { id: positionId, organizationId: org.organizationId } }))) {
-    throw new HttpError(400, 'Unknown position');
-  }
 }
 
 /** Everything the Templates page needs, plus the result of checking templates against the coverage hours. */
