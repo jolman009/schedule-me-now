@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { groupShiftBlocks, type ShiftBlock } from '@shift/core';
+import { groupShiftBlocks } from '@shift/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
@@ -27,8 +27,8 @@ export function SchedulePage() {
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [filling, setFilling] = useState(false);
-  /** The block of time a person is being added to. */
-  const [addTo, setAddTo] = useState<ShiftBlock<Shift> | null>(null);
+  /** Key of the block of time a person is being added to (looked up each time, so its counts stay current). */
+  const [addTo, setAddTo] = useState<string | null>(null);
   const { toast } = useUi();
   const qc = useQueryClient();
 
@@ -85,6 +85,7 @@ export function SchedulePage() {
   }, [weekly, weekStart, month]);
 
   const go = (next: Record<string, string>) => setParams({ view, week: weekStart, ...next });
+  const addBlock = addTo ? groupShiftBlocks(shifts.data ?? []).find((b) => b.key === addTo) : undefined;
   const openShift = shifts.data?.find((s) => s.id === openShiftId) ?? null;
   const weekHasShifts = (shifts.data ?? []).some((s) => weekStartOf(s.localDate) === weekStart);
 
@@ -212,7 +213,7 @@ export function SchedulePage() {
             </div>
           </aside>
           <div style={{ minWidth: 0 }}>
-            <WeekView weekStart={weekStart} shifts={shifts.data ?? []} coverage={measureRange ? coverage.data : undefined} onOpenShift={(s) => setOpenShiftId(s.id)} onDropWorker={dropWorker} onAddPerson={setAddTo} />
+            <WeekView weekStart={weekStart} shifts={shifts.data ?? []} coverage={measureRange ? coverage.data : undefined} onOpenShift={(s) => setOpenShiftId(s.id)} onDropWorker={dropWorker} onAddPerson={(b) => setAddTo(b.key)} />
           </div>
         </div>
       ) : view === 'people' ? (
@@ -262,11 +263,11 @@ export function SchedulePage() {
           onClose={() => setOpenShiftId(null)}
           onAddPerson={(s) => {
             setOpenShiftId(null);
-            setAddTo(groupShiftBlocks(shifts.data ?? []).find((b) => b.shifts.some((x) => x.id === s.id)) ?? null);
+            setAddTo(groupShiftBlocks(shifts.data ?? []).find((b) => b.shifts.some((x) => x.id === s.id))?.key ?? null);
           }}
         />
       )}
-      {addTo && <AddPersonDialog block={addTo} onClose={() => setAddTo(null)} />}
+      {addBlock && <AddPersonDialog block={addBlock} onClose={() => setAddTo(null)} />}
     </>
   );
 }

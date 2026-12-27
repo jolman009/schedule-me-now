@@ -15,6 +15,7 @@ import { HttpError, ah, audit, prisma, requireAuth, requireSupervisor } from '..
 import { notifyOpenShift, notifyWorker } from '../notify';
 import { applySwap, assertNoErrors, getAssignment, getShift, recordCallout, validateFor, validateOnShift, validateSwap } from '../assignmentRules';
 import {
+  assertPosition,
   coverageFor,
   generateWeekShifts,
   getRules,
@@ -114,6 +115,7 @@ scheduleRouter.post(
       .parse(req.body);
     const { workerId, ...details } = body;
     const org = req.user!;
+    await assertPosition(org, body.positionId);
     const issues = workerId
       ? await validateOnShift(org, { ...details, id: 'new', template: null, assignments: [] }, { workerId })
       : [];

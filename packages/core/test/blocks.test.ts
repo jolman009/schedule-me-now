@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardDensity, compactRange, defaultAddTarget, groupShiftBlocks, overlapNotes, rowNames, type BlockShift } from '../src';
+import { cardDensity, compactRange, defaultAddTarget, groupShiftBlocks, lineColumns, overlapNotes, rowNames, type BlockShift } from '../src';
 
 const at = (h: number) => new Date(Date.UTC(2026, 0, 5, h));
 const shift = (id: string, startH: number, endH: number, people: string[], extra: Partial<BlockShift> = {}): BlockShift => ({
@@ -95,5 +95,20 @@ describe('compactRange: hours in a few characters', () => {
   });
   it('keeps both a/p marks when it runs past midnight or a full half day', () => {
     expect(compactRange(t(23), t(47), tz)).toBe('11p–11p');
+  });
+});
+
+describe('jobs with the same position in one block', () => {
+  it('adds the shift name so the two can be told apart', () => {
+    const position = { name: 'Cashier' };
+    const [b] = groupShiftBlocks([shift('f', 9, 17, ['Maria'], { name: 'Front register', position }), shift('d', 9, 17, ['James'], { name: 'Drive-thru', position }), shift('s', 9, 17, ['Ana'], { name: 'Stocker' })]);
+    expect(b.rows.map((r) => r.job)).toEqual(['Cashier (Front register)', 'Cashier (Drive-thru)', 'Stocker']);
+  });
+});
+
+describe('lineColumns: crowded short cards use every row they have', () => {
+  it('uses as few columns as fit the height', () => {
+    // Five people on 4 hours (110px) → 4 rows fit, so 2 columns, not 5 slivers.
+    expect([lineColumns(110, 5), lineColumns(54, 3), lineColumns(26, 2), lineColumns(14, 2)]).toEqual([2, 2, 2, 2]);
   });
 });

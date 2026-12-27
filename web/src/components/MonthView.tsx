@@ -3,7 +3,7 @@ import { groupShiftBlocks, rowNames, type ShiftBlock } from '@shift/core';
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
 import { addDays, inTz, localDay, splitByLocalDay, todayLocal, weekStartOf, weekdayOrder } from '../time';
-import { blockLabel } from './BlockCard';
+import { blockDay, blockLabel } from './BlockCard';
 
 interface Props {
   month: string; // YYYY-MM-01
@@ -38,10 +38,10 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
       ))}
       {days.map((d) => {
         const dt = localDay(d);
-        const starting = blocks.filter((b) => b.shifts[0].localDate === d);
+        const starting = blocks.filter((b) => blockDay(b) === d);
         // Overnight shifts that started yesterday also appear on this day.
         const continuing = blocks.filter(
-          (b) => b.shifts[0].localDate !== d && splitByLocalDay(b.start, b.end).some((p) => p.localDate === d),
+          (b) => blockDay(b) !== d && splitByLocalDay(b.start, b.end).some((p) => p.localDate === d),
         );
         const shiftCount = starting.reduce((n, b) => n + b.shifts.length, 0);
         const openCount = starting.reduce((n, b) => n + b.rows.filter((r) => r.kind === 'open').length, 0);

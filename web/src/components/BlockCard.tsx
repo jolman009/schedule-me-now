@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatMoney, rowNames, type CardDensity, type DaySegment, type OverlapNote, type ShiftBlock } from '@shift/core';
 import type { Shift } from '../types';
-import { compactRange, fmtRange, inTz, localDay } from '../time';
+import { compactRange, fmtRange, inTz } from '../time';
 
 interface Props {
   block: ShiftBlock<Shift>;
@@ -14,6 +14,8 @@ interface Props {
   fullNames?: boolean;
   /** Sharing its column with another card: shorter wording. */
   narrow?: boolean;
+  /** Side-by-side columns for a `line` card. */
+  columns?: number;
   /** Lines of extra detail (pay, "continues") there's room for. */
   maxDetails?: number;
   style?: React.CSSProperties;
@@ -26,14 +28,18 @@ interface Props {
 const clock = (ms: number) => inTz(ms).toFormat('h:mma').toLowerCase().replace('m', '');
 const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-/** "Mon 9:00 AM – 5:00 PM: Maria, James, 1 open" — for screen readers and tooltips. */
+/** The local day a block starts on. */
+export const blockDay = (b: ShiftBlock<Shift>) => inTz(b.start).toISODate()!;
+const hasCallout = (b: ShiftBlock<Shift>) => b.shifts.some((s) => s.assignments.some((a) => a.status === 'CALLED_OUT'));
+
+/** "Mon 9:00 AM – 5:00 PM: Maria (Cashier), 1 open (Stocker)" — for screen readers and tooltips. */
 export function blockLabel(b: ShiftBlock<Shift>) {
   const who = b.rows.map((r) => (r.kind === 'person' ? `${r.name} (${r.job})` : `${r.spots} open (${r.job})`));
-  return `${fmtRange(b.start, b.end)}: ${who.join(', ')}`;
+  return `${fmtRange(b.start, b.end)}: ${who.join(', ')}${hasCallout(b) ? ', call-out' : ''}`;
 }
 
 /** Everyone working the same hours, one row each. Click a row for that shift's details. */
-export function BlockCard({ block, piece, density, notes = [], fullNames, narrow, maxDetails = Infinity, style, onOpenShift, onAddPerson, onDropWorker }: Props) {
+export function BlockCard({ block, piece, density, notes = [], fullNames, narrow, columns, maxDetails = Infinity, style, onOpenShift, onAddPerson, onDropWorker }: Props) {
   const [over, setOver] = useState<string | null>(null);
   const names = rowNames(block.rows);
   const shiftOf = (id: string) => block.shifts.find((s) => s.id === id)!;
@@ -57,21 +63,23 @@ export function BlockCard({ block, piece, density, notes = [], fullNames, narrow
     };
 
   const details = [
+    hasCallout(block) && 'call-out',
     ...notes.map((n) => `overlaps with ${n.names.length ? and(n.names) : 'an open shift'}, ${compactRange(n.start, n.end)}`),
-    piece.continuesFromPrevDay && `↳ from ${localDay(block.shifts[0].localDate).toFormat('ccc')}`,
+    piece.continuesFromPrevDay && `↳ from ${inTz(block.start).toFormat('ccc')}`,
     piece.continuesToNextDay && 'continues →',
-    block.shifts.some((s) => s.assignments.some((a) => a.status === 'CALLED_OUT')) && 'call-out',
   ].filter((d): d is string => !!d);
   const pay = piece.continuesFromPrevDay ? null : <BlockPay shifts={block.shifts} />;
 
+  const label = blockLabel(block) + (piece.continuesFromPrevDay ? ', continued from the day before' : piece.continuesToNextDay ? ', continues the next day' : '');
+
   return (
-    <div role="group" aria-label={blockLabel(block)} title={blockLabel(block)} className={`block-card ${density} ${over === 'card' ? 'drop-target' : ''}`} style={style} {...drop()}>
+    <div role="group" aria-label={label} title={label} className={`block-card ${density} ${block.working === 0 ? 'unfilled' : ''} ${over === 'card' ? 'drop-target' : ''}`} style={style} {...drop()}>
       {density === 'full' && (
         <div className="block-head">
           {narrow ? compactRange(block.start, block.end) : `${clock(block.start)}–${clock(block.end)}`} · {block.working} on
         </div>
       )}
-      <div className="block-rows">
+      <div className="block-rows" style={density === 'line' && columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
         {block.rows.map((r, i) => (
           <button
             key={r.key}

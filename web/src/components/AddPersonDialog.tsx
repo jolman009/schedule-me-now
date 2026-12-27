@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { defaultAddTarget, type Issue, type ShiftBlock } from '@shift/core';
+import { defaultAddTarget, jobNames, type Issue, type ShiftBlock } from '@shift/core';
 import { api } from '../api';
 import type { Position, RankedCandidate, Shift } from '../types';
 import { fmtRange } from '../time';
@@ -18,13 +18,21 @@ export function AddPersonDialog({ block, onClose }: { block: ShiftBlock<Shift>; 
   const qc = useQueryClient();
   const { toast } = useUi();
   const form = useRef<HTMLFormElement>(null);
-  const [target, setTarget] = useState(() => defaultAddTarget(block));
+  const [chosen, setTarget] = useState(() => defaultAddTarget(block));
   const [positionId, setPositionId] = useState('');
   const [name, setName] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const problem = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (failed) problem.current?.scrollIntoView({ block: 'nearest' });
+  }, [failed]);
 
+  // The chosen shift can disappear while the form is open (another admin removed it).
+  const target = chosen === NEW_JOB || block.shifts.some((s) => s.id === chosen) ? chosen : defaultAddTarget(block);
   const newJob = target === NEW_JOB;
+  const jobs = jobNames(block.shifts);
   // Every shift in the block has the same hours, so any of them can say who is free then.
   const shift = block.shifts.find((s) => s.id === target) ?? block.shifts[0];
   const working = (s: Shift) => s.assignments.filter((a) => a.status === 'ASSIGNED');
@@ -37,13 +45,18 @@ export function AddPersonDialog({ block, onClose }: { block: ShiftBlock<Shift>; 
   });
   const templates = useQuery({ queryKey: ['templates'], queryFn: () => api<{ positions: Position[] }>('/templates') });
   const positions = (templates.data?.positions ?? []).filter((p) => p.active);
-  const others = (candidates.data ?? []).filter((c) => !onBlock.has(c.workerId));
+  // Someone who called out of these hours isn't offered for them again; shift details still can.
+  const calledOut = new Set(block.shifts.flatMap((s) => s.assignments).filter((a) => a.status === 'CALLED_OUT').map((a) => a.workerId));
+  const others = (candidates.data ?? [])
+    .filter((c) => !onBlock.has(c.workerId))
+    .map((c) => (calledOut.has(c.workerId) ? { ...c, eligible: false } : c));
   const available = others.filter((c) => c.eligible);
   const unavailable = others.filter((c) => !c.eligible);
 
   const save = async (worker?: RankedCandidate) => {
     if (newJob && !form.current!.reportValidity()) return;
     setBusy(true);
+    setFailed(null);
     try {
       const r = newJob
         ? await api<{ warnings: Issue[] }>('/shifts', {
@@ -59,13 +72,15 @@ export function AddPersonDialog({ block, onClose }: { block: ShiftBlock<Shift>; 
           })
         : await api<{ warnings: Issue[] }>(`/shifts/${shift.id}/assignments`, { method: 'POST', json: { workerId: worker!.workerId } });
       toast('success', worker ? `${worker.workerName} added` : `${name.trim()} added, open`);
-      // The form already says when a shift is full, so don't repeat that one.
-      r.warnings.filter((w) => w.code !== 'OVERSTAFFED').forEach((w) => toast('warning', w.message));
+      // Skip the "already has enough" warning only if the form just said so.
+      r.warnings.filter((w) => !(full && w.code === 'OVERSTAFFED')).forEach((w) => toast('warning', w.message));
       onClose();
       void qc.invalidateQueries();
     } catch (e) {
-      toast('error', errorText(e));
+      // Shown in the form: messages behind an open form can't be seen.
+      setFailed(errorText(e));
       setBusy(false);
+      void qc.invalidateQueries();
     }
   };
 
@@ -86,7 +101,7 @@ export function AddPersonDialog({ block, onClose }: { block: ShiftBlock<Shift>; 
             <label key={s.id}>
               <input type="radio" name="job" checked={target === s.id} onChange={() => setTarget(s.id)} />
               <span>
-                {s.position?.name ?? s.name}{' '}
+                {jobs.get(s.id)}{' '}
                 <span className="muted">{working(s).length} of {s.headcount} on</span>
               </span>
             </label>
@@ -119,6 +134,7 @@ export function AddPersonDialog({ block, onClose }: { block: ShiftBlock<Shift>; 
       {full && <p className="muted">This shift is set for {shift.headcount}. You can still add someone.</p>}
 
       <h3>Who?</h3>
+      {failed && <p ref={problem} className="issue error" role="alert">{failed}</p>}
       {candidates.isLoading && <p>Loading workers…</p>}
       {candidates.error && <p className="issue error">{errorText(candidates.error)}</p>}
       {candidates.data && !available.length && <p className="muted">No one is available for these hours.</p>}
@@ -126,7 +142,7 @@ export function AddPersonDialog({ block, onClose }: { block: ShiftBlock<Shift>; 
         {available.map((c) => (
           <PickButton key={c.workerId} c={c} disabled={busy} onPick={() => save(c)} />
         ))}
-        {showAll && unavailable.map((c) => <PickButton key={c.workerId} c={c} disabled />)}
+        {showAll && unavailable.map((c) => <PickButton key={c.workerId} c={c} calledOut={calledOut.has(c.workerId)} disabled />)}
         {newJob && (
           <button type="button" className="secondary pick" disabled={busy} onClick={() => save()}>
             Leave it open for now
@@ -143,12 +159,13 @@ export function AddPersonDialog({ block, onClose }: { block: ShiftBlock<Shift>; 
   );
 }
 
-function PickButton({ c, disabled, onPick }: { c: RankedCandidate; disabled: boolean; onPick?: () => void }) {
+function PickButton({ c, calledOut, disabled, onPick }: { c: RankedCandidate; calledOut?: boolean; disabled: boolean; onPick?: () => void }) {
   return (
     <button type="button" className="secondary pick" disabled={disabled} onClick={onPick}>
       <span className="pick-name">
         {c.workerName} <span className="muted">{c.weeklyHours}h this week</span>
       </span>
+      {calledOut && <span className="pick-issue">⛔ Called out of these hours</span>}
       {c.issues.map((i, n) => (
         <span key={n} className="pick-issue">{i.severity === 'error' ? '⛔' : '⚠️'} {i.message}</span>
       ))}

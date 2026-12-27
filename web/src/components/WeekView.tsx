@@ -1,4 +1,4 @@
-import { EARLY_START_LABEL, cardDensity, defaultAddTarget, groupShiftBlocks, layoutLanes, overlapNotes, type ShiftBlock } from '@shift/core';
+import { EARLY_START_LABEL, cardDensity, defaultAddTarget, groupShiftBlocks, layoutLanes, lineColumns, overlapNotes, type ShiftBlock } from '@shift/core';
 import type { Coverage, Shift } from '../types';
 import { addDays, dstDayLabel, fmtRange, hours, localDay, splitByLocalDay, todayLocal } from '../time';
 import { BlockCard } from './BlockCard';
@@ -103,6 +103,7 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onAddPerson
                     block={block}
                     piece={piece}
                     density={cardDensity(height, block.rows.length)}
+                    columns={lineColumns(height, block.rows.length)}
                     narrow={lanes > 1}
                     maxDetails={Math.floor(spare / 16)}
                     style={{ top: y(piece.startMinute), height, ...laneStyle(lane, lanes) }}

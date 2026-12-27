@@ -312,11 +312,14 @@ th { background: var(--surface-2); }
 .block-add:hover { text-decoration: underline; }
 .block-detail { flex: none; padding: 0 5px; height: 16px; font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .block-detail .badge { margin-left: 4px; padding: 0 4px; font-size: 0.7rem; }
+/* Nobody on: red all over, so it still reads as uncovered hours at a glance. */
+.block-card.unfilled { background: var(--open-bg); color: var(--open-text); border-color: #7f1d1d; }
+.block-card.unfilled .block-add, .block-card.unfilled .block-detail { color: var(--open-text); }
 /* Short blocks: names only, side by side when even those don't stack. */
 .block-card.names, .block-card.line { padding: 0; border-width: 0; }
 .block-card.names .block-rows, .block-card.line .block-rows { flex: 1; min-height: 0; }
 .block-card.names .block-row { flex: 1; height: auto; min-height: 24px; }
-.block-card.line .block-rows { flex-direction: row; }
+.block-card.line .block-rows { display: grid; grid-auto-rows: 1fr; }
 .block-card.line .block-row { flex: 1 1 0; height: auto; padding: 0 3px; }
 .early-block {
   position: absolute; left: 52%; right: 3px; border-radius: 6px; padding: 3px 5px; font-size: 0.72rem; font-weight: 700;

@@ -163,4 +163,17 @@ describe('concurrent shifts in the same block', () => {
     const list = (await request(app).get('/api/shifts').query({ from: times.startUtc.toISOString(), to: times.endUtc.toISOString() }).set(as())).body as { id: string }[];
     expect(list.map((s) => s.id).filter((id) => ids.includes(id))).toEqual(ids);
   });
+
+  it('refuses a position from another business', async () => {
+    const other = await prisma.organization.create({ data: { name: 'Other Business', timezone: SITE_TZ } });
+    try {
+      const position = await prisma.position.create({ data: { organizationId: other.id, name: 'Their secret job' } });
+      const r = await request(app).post('/api/shifts').set(as()).send({ name: 'Borrowed', ...later(-2), positionId: position.id });
+      expect(r.status).toBeGreaterThanOrEqual(400);
+      expect(r.status).toBeLessThan(500);
+      expect(await prisma.shift.count({ where: { name: 'Borrowed' } })).toBe(0);
+    } finally {
+      await prisma.organization.delete({ where: { id: other.id } });
+    }
+  });
 });

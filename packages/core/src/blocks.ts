@@ -42,8 +42,21 @@ export interface OverlapNote {
 
 const toMs = (d: string | Date) => new Date(d).getTime();
 
-function rowsFor(s: BlockShift): BlockRow[] {
-  const job = s.position?.name ?? s.name;
+/**
+ * What each shift in a block is called: its position, or its name when it has none. Two shifts
+ * with the same position also get their names, so they can be told apart.
+ */
+export function jobNames(shifts: BlockShift[]): Map<string, string> {
+  const plain = (s: BlockShift) => s.position?.name ?? s.name;
+  return new Map(
+    shifts.map((s) => {
+      const shared = shifts.some((o) => o !== s && plain(o) === plain(s) && o.name !== s.name);
+      return [s.id, shared && s.name !== plain(s) ? `${plain(s)} (${s.name})` : plain(s)];
+    }),
+  );
+}
+
+function rowsFor(s: BlockShift, job: string): BlockRow[] {
   const people = s.assignments.filter((a) => a.status === 'ASSIGNED');
   const rows: BlockRow[] = people.map((a) => ({ kind: 'person', key: a.id, shiftId: s.id, job, name: a.worker.name, color: a.worker.color }));
   const spots = s.headcount - people.length;
@@ -61,8 +74,11 @@ export function groupShiftBlocks<T extends BlockShift>(shifts: T[]): ShiftBlock<
     let b = blocks.get(key);
     if (!b) blocks.set(key, (b = { key, start, end, shifts: [], rows: [], working: 0, openSpots: 0 }));
     b.shifts.push(s);
-    for (const row of rowsFor(s)) {
-      b.rows.push(row);
+  }
+  for (const b of blocks.values()) {
+    const jobs = jobNames(b.shifts);
+    b.rows = b.shifts.flatMap((s) => rowsFor(s, jobs.get(s.id)!));
+    for (const row of b.rows) {
       if (row.kind === 'person') b.working += 1;
       else b.openSpots += row.spots;
     }
@@ -101,6 +117,11 @@ const CHROME_PX = 46;
 export function cardDensity(heightPx: number, rows: number): CardDensity {
   if (heightPx >= CHROME_PX + ROW_PX * rows) return 'full';
   return heightPx >= ROW_PX * rows ? 'names' : 'line';
+}
+
+/** For a `line` card: the fewest columns that fit every row in the height, so names stay readable. */
+export function lineColumns(heightPx: number, rows: number): number {
+  return Math.ceil(rows / Math.max(1, Math.floor(heightPx / ROW_PX)));
 }
 
 /** Short names for a card's rows, in order: first names, or full names for people who share one. */
