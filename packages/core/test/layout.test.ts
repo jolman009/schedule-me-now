@@ -1,47 +1,72 @@
 import { describe, expect, it } from 'vitest';
-import { layoutLanes } from '../src';
+import { layoutCards } from '../src';
 
-const b = (id: string, startH: number, endH: number) => ({ id, startMinute: startH * 60, endMinute: endH * 60 });
-const placed = (items: ReturnType<typeof b>[]) =>
-  Object.fromEntries(layoutLanes(items).map((p) => [p.item.id, `${p.lane}/${p.lanes}`]));
+/** Hours in, with `need` = hours of height the card's names and button take up. */
+const card = (id: string, start: number, end: number, need = 2.5) => ({ id, startMinute: start * 60, endMinute: end * 60, needMinutes: need * 60 });
+const layout = (...cards: ReturnType<typeof card>[]) => Object.fromEntries(layoutCards(cards).map(({ item, ...p }) => [item.id, p]));
 
-describe('layoutLanes: concurrent shifts in one day column', () => {
-  it('a lone shift takes the full width', () => {
-    expect(placed([b('day', 8, 20)])).toEqual({ day: '0/1' });
+describe('layoutCards: overlapping cards in one day column', () => {
+  it('keeps the main card full width under a short support shift', () => {
+    const { main, support } = layout(card('main', 0, 8), card('support', 6, 8));
+    expect(main).toMatchObject({ lane: 0, lanes: 1, inset: 0, extends: true, clearMinutes: 360 });
+    expect(support).toMatchObject({ lane: 0, lanes: 1, inset: 1, extends: true, clearMinutes: 120 });
+    expect(support.order).toBeGreaterThan(main.order);
   });
 
-  it('back-to-back shifts (a handoff) stay full width', () => {
-    expect(placed([b('night', 0, 8), b('day', 8, 20), b('eve', 20, 24)])).toEqual({ night: '0/1', day: '0/1', eve: '0/1' });
+  it('puts the later card of a handoff overlap on top', () => {
+    const { day, evening } = layout(card('day', 9, 17), card('evening', 13, 21));
+    expect([day.lanes, evening.lanes, evening.inset]).toEqual([1, 1, 1]);
+    expect(evening.order).toBeGreaterThan(day.order);
   });
 
-  it('two shifts at the same time sit side by side', () => {
-    expect(placed([b('cashier', 9, 17), b('stocker', 9, 17)])).toEqual({ cashier: '0/2', stocker: '1/2' });
+  it('gives a card that starts at the same time the right half, over the longer one', () => {
+    const { short, long } = layout(card('short', 8, 10), card('long', 8, 16));
+    expect(long).toMatchObject({ lane: 0, lanes: 2, extends: true });
+    expect(short).toMatchObject({ lane: 1, lanes: 2, extends: true });
+    expect(short.order).toBeGreaterThan(long.order);
   });
 
-  it('three concurrent shifts in one block get three lanes', () => {
-    expect(placed([b('a', 8, 20), b('b', 8, 20), b('c', 12, 16)])).toEqual({ a: '0/3', b: '1/3', c: '2/3' });
+  it('shares the width when a start would cover names or the add button', () => {
+    expect(layout(card('a', 8, 16), card('b', 9, 17)).b).toMatchObject({ lane: 1, lanes: 2 });
+    expect(layout(card('a', 8, 16, 4), card('b', 11, 17)).b).toMatchObject({ lane: 1, lanes: 2 });
+    expect(layout(card('a', 8, 16, 3), card('b', 11, 17)).b).toMatchObject({ lane: 0, lanes: 1 });
   });
 
-  it('a lane frees up when its shift ends', () => {
-    // a 8–20 runs all day; b 9–12 then c 13–17 can share the second lane.
-    expect(placed([b('a', 8, 20), b('b', 9, 12), b('c', 13, 17)])).toEqual({ a: '0/2', b: '1/2', c: '1/2' });
+  it('back-to-back shifts do not affect each other', () => {
+    const p = layout(card('a', 0, 8), card('b', 8, 16));
+    expect(p.b).toMatchObject({ lanes: 1, inset: 0 });
+    expect(p.a.clearMinutes).toBe(480);
   });
 
-  it('only the shifts that overlap are narrowed', () => {
-    expect(placed([b('night', 0, 8), b('day1', 8, 20), b('day2', 10, 14), b('eve', 20, 24)])).toEqual({
-      night: '0/1',
-      day1: '0/2',
-      day2: '1/2',
-      eve: '0/1',
-    });
+  it('steps in once per card underneath, and resets when they are over', () => {
+    const p = layout(card('a', 0, 12), card('b', 3, 12), card('c', 6, 12), card('d', 12, 20));
+    expect(['a', 'b', 'c', 'd'].map((k) => p[k].inset)).toEqual([0, 1, 2, 0]);
   });
 
-  it('keeps the input order', () => {
-    const items = [b('late', 12, 16), b('early', 8, 13)];
-    expect(layoutLanes(items).map((p) => p.item.id)).toEqual(['late', 'early']);
+  it('never covers names or buttons, whatever the hours', () => {
+    let seed = 7;
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let round = 0; round < 500; round++) {
+      const cards = Array.from({ length: 2 + rnd(6) }, (_, i) => {
+        const start = rnd(44) / 2;
+        return card(String(i), start, Math.min(24, start + 0.5 + rnd(20) / 2), 1 + rnd(5) / 2);
+      });
+      const placed = layoutCards(cards);
+      for (const under of placed)
+        for (const over of placed) {
+          if (over.order <= under.order) continue;
+          const namesEnd = Math.min(under.item.startMinute + under.item.needMinutes, under.item.endMinute);
+          const sameTime = over.item.startMinute < namesEnd && under.item.startMinute < over.item.endMinute;
+          const names = [under.lane / under.lanes, (under.lane + 1) / under.lanes];
+          const box = [over.lane / over.lanes, over.extends ? 1 : (over.lane + 1) / over.lanes];
+          expect(sameTime && box[0] < names[1] - 1e-9 && names[0] < box[1] - 1e-9, JSON.stringify(cards)).toBe(false);
+        }
+    }
   });
 
-  it('handles an empty day', () => {
-    expect(layoutLanes([])).toEqual([]);
+  it('keeps the order it was given, and handles an empty day', () => {
+    expect(layoutCards([card('late', 9, 12), card('early', 6, 12)]).map((p) => p.item.id)).toEqual(['late', 'early']);
+    expect(layoutCards([])).toEqual([]);
   });
 });
+

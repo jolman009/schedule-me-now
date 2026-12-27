@@ -1,5 +1,5 @@
 
-import { groupShiftBlocks, rowNames, type ShiftBlock } from '@shift/core';
+import { groupShiftBlocks, rowNames, type BlockRow, type ShiftBlock } from '@shift/core';
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
 import { addDays, inTz, localDay, splitByLocalDay, todayLocal, weekStartOf, weekdayOrder } from '../time';
@@ -25,6 +25,7 @@ export function monthGridRange(month: string) {
 export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: Props) {
   const { start, end } = monthGridRange(month);
   const blocks = groupShiftBlocks(shifts);
+  const everyone = blocks.flatMap((b) => b.rows);
   const days: string[] = [];
   for (let d = start; d < end; d = addDays(d, 1)) days.push(d);
   const monthNum = DateTime.fromISO(month).month;
@@ -60,10 +61,10 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
               {shiftCount} shifts{openCount ? `, ${openCount} open` : ''}
             </span>
             {continuing.map((b) => (
-              <MonthBlock key={`c-${b.key}`} block={b} time={`↳ to ${inTz(b.end).toFormat('ha')}`} onOpenShift={onOpenShift} />
+              <MonthBlock key={`c-${b.key}`} block={b} everyone={everyone} time={`↳ to ${inTz(b.end).toFormat('ha')}`} onOpenShift={onOpenShift} />
             ))}
             {starting.map((b) => (
-              <MonthBlock key={b.key} block={b} time={inTz(b.start).toFormat('ha')} overnight={splitByLocalDay(b.start, b.end).length > 1} onOpenShift={onOpenShift} />
+              <MonthBlock key={b.key} block={b} everyone={everyone} time={inTz(b.start).toFormat('ha')} overnight={splitByLocalDay(b.start, b.end).length > 1} onOpenShift={onOpenShift} />
             ))}
           </div>
         );
@@ -73,8 +74,8 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
 }
 
 /** One block of time: its start, then each person on their own color. */
-function MonthBlock({ block, time, overnight, onOpenShift }: { block: ShiftBlock<Shift>; time: string; overnight?: boolean; onOpenShift: (s: Shift) => void }) {
-  const names = rowNames(block.rows);
+function MonthBlock({ block, everyone, time, overnight, onOpenShift }: { block: ShiftBlock<Shift>; everyone: BlockRow[]; time: string; overnight?: boolean; onOpenShift: (s: Shift) => void }) {
+  const names = rowNames(block.rows, everyone);
   return (
     <div className="month-block" role="group" aria-label={blockLabel(block)} title={blockLabel(block)}>
       <span className="month-time">{time}{overnight && ' →'}</span>
