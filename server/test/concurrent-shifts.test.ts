@@ -154,4 +154,13 @@ describe('concurrent shifts in the same block', () => {
       await prisma.organization.delete({ where: { id: other.id } });
     }
   });
+
+  it('lists shifts at the same time in the order they were added, even after an edit', async () => {
+    const times = later(-1);
+    const ids: string[] = [];
+    for (const name of ['First', 'Second', 'Third']) ids.push((await request(app).post('/api/shifts').set(as()).send({ name, ...times })).body.id);
+    await request(app).patch(`/api/shifts/${ids[0]}?force=true`).set(as()).send({ notes: 'edited' });
+    const list = (await request(app).get('/api/shifts').query({ from: times.startUtc.toISOString(), to: times.endUtc.toISOString() }).set(as())).body as { id: string }[];
+    expect(list.map((s) => s.id).filter((id) => ids.includes(id))).toEqual(ids);
+  });
 });

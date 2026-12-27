@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { groupShiftBlocks, type ShiftBlock } from '@shift/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { DateTime } from 'luxon';
@@ -10,6 +11,7 @@ import { WeekView } from '../components/WeekView';
 import { MonthView, monthGridRange } from '../components/MonthView';
 import { PeopleView } from '../components/PeopleView';
 import { ShiftDialog } from '../components/ShiftDialog';
+import { AddPersonDialog } from '../components/AddPersonDialog';
 import { AddShiftDialog } from '../components/AddShiftDialog';
 import { FillDialog } from '../components/FillDialog';
 import { CoverageTimeline, EarlyStartList, GapAlerts, UnderstaffedAlerts } from '../components/Coverage';
@@ -25,8 +27,8 @@ export function SchedulePage() {
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [filling, setFilling] = useState(false);
-  /** Set when adding a concurrent shift from an existing one (same day and hours). */
-  const [sameTimeAs, setSameTimeAs] = useState<Shift | undefined>(undefined);
+  /** The block of time a person is being added to. */
+  const [addTo, setAddTo] = useState<ShiftBlock<Shift> | null>(null);
   const { toast } = useUi();
   const qc = useQueryClient();
 
@@ -169,10 +171,7 @@ export function SchedulePage() {
         </button>
         <button
           className="secondary"
-          onClick={() => {
-            setSameTimeAs(undefined);
-            setAdding(true);
-          }}
+          onClick={() => setAdding(true)}
         >
           Add a shift
         </button>
@@ -193,7 +192,7 @@ export function SchedulePage() {
           <aside className="worker-palette card" aria-label="Workers">
             <h2 style={{ marginTop: 0 }}>Workers</h2>
             <p className="muted" style={{ fontSize: '0.85rem' }}>
-              Drag a worker onto a shift, or click a shift to choose from a list of available workers.
+              Drag a worker onto a time card, or choose <strong>+ Add person</strong> on the card.
             </p>
             <div className="chips">
               {(workers.data ?? []).filter((w) => w.active).map((w) => (
@@ -213,7 +212,7 @@ export function SchedulePage() {
             </div>
           </aside>
           <div style={{ minWidth: 0 }}>
-            <WeekView weekStart={weekStart} shifts={shifts.data ?? []} coverage={measureRange ? coverage.data : undefined} onOpenShift={(s) => setOpenShiftId(s.id)} onDropWorker={dropWorker} />
+            <WeekView weekStart={weekStart} shifts={shifts.data ?? []} coverage={measureRange ? coverage.data : undefined} onOpenShift={(s) => setOpenShiftId(s.id)} onDropWorker={dropWorker} onAddPerson={setAddTo} />
           </div>
         </div>
       ) : view === 'people' ? (
@@ -247,11 +246,9 @@ export function SchedulePage() {
       {adding && (
         <AddShiftDialog
           defaultDate={weekly && (todayLocal() < weekStart || todayLocal() >= addDays(weekStart, 7)) ? weekStart : todayLocal()}
-          sameTimeAs={sameTimeAs}
           onClose={() => setAdding(false)}
           onCreated={(s) => {
             setAdding(false);
-            setSameTimeAs(undefined);
             // Jump to the week the shift is in, then open it so workers can be added.
             setParams({ view: view === 'people' ? 'people' : 'week', week: weekStartOf(s.localDate) });
             setOpenShiftId(s.id);
@@ -263,13 +260,13 @@ export function SchedulePage() {
           shift={openShift}
           allShifts={shifts.data ?? []}
           onClose={() => setOpenShiftId(null)}
-          onAddSameTime={(s) => {
+          onAddPerson={(s) => {
             setOpenShiftId(null);
-            setSameTimeAs(s);
-            setAdding(true);
+            setAddTo(groupShiftBlocks(shifts.data ?? []).find((b) => b.shifts.some((x) => x.id === s.id)) ?? null);
           }}
         />
       )}
+      {addTo && <AddPersonDialog block={addTo} onClose={() => setAddTo(null)} />}
     </>
   );
 }

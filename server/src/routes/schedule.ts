@@ -42,7 +42,8 @@ scheduleRouter.get(
     const shifts = await prisma.shift.findMany({
       where: { organizationId: req.user!.organizationId, startUtc: { lt: to }, endUtc: { gt: from } },
       include: { template: true, position: true, assignments: { include: { worker: true }, orderBy: { createdAt: 'asc' } } },
-      orderBy: { startUtc: 'asc' },
+      // Shifts that start together keep the order they were added, so rows don't jump around.
+      orderBy: [{ startUtc: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
     // Earnings per person on the shift (this router is admin-only, so wages never reach workers).
     const pay = await payFor(req.user!, from, to);

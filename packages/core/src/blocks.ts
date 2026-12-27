@@ -1,3 +1,5 @@
+import { DateTime } from 'luxon';
+
 /**
  * Blocks of time for the schedule: every shift with exactly the same hours shares one card,
  * with a row for each person on it. The shifts themselves stay separate (each keeps its own
@@ -99,4 +101,23 @@ const CHROME_PX = 46;
 export function cardDensity(heightPx: number, rows: number): CardDensity {
   if (heightPx >= CHROME_PX + ROW_PX * rows) return 'full';
   return heightPx >= ROW_PX * rows ? 'names' : 'line';
+}
+
+/** Short names for a card's rows, in order: first names, or full names for people who share one. */
+export function rowNames(rows: BlockRow[]): string[] {
+  const first = (name: string) => name.split(' ')[0];
+  const people = rows.filter((r) => r.kind === 'person');
+  return rows.map((r) => {
+    if (r.kind === 'open') return 'OPEN';
+    return people.filter((p) => first(p.name) === first(r.name)).length > 1 ? r.name : first(r.name);
+  });
+}
+
+/** Hours in a few characters: "1–5p", "9a–5p", "9:30–11a". */
+export function compactRange(start: number, end: number, tz: string): string {
+  const [a, b] = [start, end].map((ms) => DateTime.fromMillis(ms, { zone: tz }));
+  const clock = (d: DateTime) => d.toFormat(d.minute ? 'h:mm' : 'h');
+  const half = (d: DateTime) => (d.hour < 12 ? 'a' : 'p');
+  const sameHalf = half(a) === half(b) && a.hasSame(b, 'day');
+  return `${clock(a)}${sameHalf ? '' : half(a)}–${clock(b)}${half(b)}`;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardDensity, defaultAddTarget, groupShiftBlocks, overlapNotes, type BlockShift } from '../src';
+import { cardDensity, compactRange, defaultAddTarget, groupShiftBlocks, overlapNotes, rowNames, type BlockShift } from '../src';
 
 const at = (h: number) => new Date(Date.UTC(2026, 0, 5, h));
 const shift = (id: string, startH: number, endH: number, people: string[], extra: Partial<BlockShift> = {}): BlockShift => ({
@@ -74,5 +74,26 @@ describe('defaultAddTarget: which shift a new person joins', () => {
 describe('cardDensity: how much fits', () => {
   it('drops the header first, then puts rows side by side', () => {
     expect([cardDensity(94, 2), cardDensity(93, 2), cardDensity(48, 2), cardDensity(47, 2)]).toEqual(['full', 'names', 'names', 'line']);
+  });
+});
+
+describe('rowNames: short names that stay clear', () => {
+  it('uses first names, but full names for people who share one', () => {
+    const [b] = groupShiftBlocks([shift('a', 9, 17, ['Maria Lopez', 'James Hall', 'Maria Gray'], { headcount: 4 })]);
+    expect(rowNames(b.rows)).toEqual(['Maria Lopez', 'James', 'Maria Gray', 'OPEN']);
+  });
+});
+
+describe('compactRange: hours in a few characters', () => {
+  const tz = 'UTC';
+  const t = (h: number, m = 0) => Date.UTC(2026, 0, 5, h, m);
+  it('drops zero minutes and a repeated a/p', () => {
+    expect(compactRange(t(13), t(17), tz)).toBe('1–5p');
+    expect(compactRange(t(9), t(17), tz)).toBe('9a–5p');
+    expect(compactRange(t(9, 30), t(11), tz)).toBe('9:30–11a');
+    expect(compactRange(t(20), t(32), tz)).toBe('8p–8a');
+  });
+  it('keeps both a/p marks when it runs past midnight or a full half day', () => {
+    expect(compactRange(t(23), t(47), tz)).toBe('11p–11p');
   });
 });

@@ -108,6 +108,7 @@ export interface Shift {
   endUtc: string;
   notes: string;
   positionId: string | null;
+  position?: Position | null;
   headcount: number;
   breakMinutes: number;
   assignments: Assignment[];
