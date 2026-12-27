@@ -1,0 +1,102 @@
+/**
+ * Blocks of time for the schedule: every shift with exactly the same hours shares one card,
+ * with a row for each person on it. The shifts themselves stay separate (each keeps its own
+ * job, break and pay); this only decides how they're shown.
+ */
+
+export interface BlockShift {
+  id: string;
+  name: string;
+  startUtc: string | Date;
+  endUtc: string | Date;
+  headcount: number;
+  position?: { name: string } | null;
+  assignments: { id: string; status: string; worker: { id: string; name: string; color: string } }[];
+}
+
+export type BlockRow =
+  | { kind: 'person'; key: string; shiftId: string; job: string; name: string; color: string }
+  | { kind: 'open'; key: string; shiftId: string; job: string; spots: number };
+
+export interface ShiftBlock<T> {
+  key: string;
+  /** Milliseconds, UTC. */
+  start: number;
+  end: number;
+  shifts: T[];
+  rows: BlockRow[];
+  /** People on (call-outs don't count). */
+  working: number;
+  openSpots: number;
+}
+
+/** Part of a block's hours shared with another block. */
+export interface OverlapNote {
+  /** First names; empty when nobody is on the other block. */
+  names: string[];
+  start: number;
+  end: number;
+}
+
+const toMs = (d: string | Date) => new Date(d).getTime();
+
+function rowsFor(s: BlockShift): BlockRow[] {
+  const job = s.position?.name ?? s.name;
+  const people = s.assignments.filter((a) => a.status === 'ASSIGNED');
+  const rows: BlockRow[] = people.map((a) => ({ kind: 'person', key: a.id, shiftId: s.id, job, name: a.worker.name, color: a.worker.color }));
+  const spots = s.headcount - people.length;
+  if (spots > 0) rows.push({ kind: 'open', key: `open-${s.id}`, shiftId: s.id, job, spots });
+  return rows;
+}
+
+/** Group shifts with the same start and end, in time order. */
+export function groupShiftBlocks<T extends BlockShift>(shifts: T[]): ShiftBlock<T>[] {
+  const blocks = new Map<string, ShiftBlock<T>>();
+  for (const s of shifts) {
+    const start = toMs(s.startUtc);
+    const end = toMs(s.endUtc);
+    const key = `${start}-${end}`;
+    let b = blocks.get(key);
+    if (!b) blocks.set(key, (b = { key, start, end, shifts: [], rows: [], working: 0, openSpots: 0 }));
+    b.shifts.push(s);
+    for (const row of rowsFor(s)) {
+      b.rows.push(row);
+      if (row.kind === 'person') b.working += 1;
+      else b.openSpots += row.spots;
+    }
+  }
+  return [...blocks.values()].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/** For each block that partly overlaps others: who, and when. Back-to-back blocks don't overlap. */
+export function overlapNotes(blocks: ShiftBlock<BlockShift>[]): Map<string, OverlapNote[]> {
+  const notes = new Map<string, OverlapNote[]>();
+  for (const b of blocks) {
+    const found = blocks
+      .filter((o) => o !== b && o.start < b.end && b.start < o.end)
+      .map((o) => ({
+        names: o.rows.flatMap((r) => (r.kind === 'person' ? [r.name.split(' ')[0]] : [])),
+        start: Math.max(o.start, b.start),
+        end: Math.min(o.end, b.end),
+      }));
+    if (found.length) notes.set(b.key, found);
+  }
+  return notes;
+}
+
+/** The shift a new person joins unless told otherwise: the first with an open spot, else the first. */
+export function defaultAddTarget(block: ShiftBlock<BlockShift>): string {
+  return block.rows.find((r) => r.kind === 'open')?.shiftId ?? block.shifts[0].id;
+}
+
+export type CardDensity = 'full' | 'names' | 'line';
+
+const ROW_PX = 24;
+/** Header, "Add person" and padding. */
+const CHROME_PX = 46;
+
+/** How much of a card fits in a height: everything, one row per person, or the rows side by side. */
+export function cardDensity(heightPx: number, rows: number): CardDensity {
+  if (heightPx >= CHROME_PX + ROW_PX * rows) return 'full';
+  return heightPx >= ROW_PX * rows ? 'names' : 'line';
+}
