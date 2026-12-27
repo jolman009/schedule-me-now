@@ -100,4 +100,58 @@ describe('concurrent shifts in the same block', () => {
     expect(del.status, JSON.stringify(del.body)).toBeLessThan(300);
     expect(await prisma.shift.count({ where: { id: { in: [one.body.id, two.body.id] } } })).toBe(2);
   });
+
+  /** The same block, `weeks` later, so tests don't share hours. */
+  const later = (weeks: number) => {
+    const { startUtc, endUtc } = block();
+    return { startUtc: new Date(startUtc.getTime() + weeks * 7 * 86_400_000), endUtc: new Date(endUtc.getTime() + weeks * 7 * 86_400_000) };
+  };
+  const workerNamed = async (name: string) =>
+    ((await request(app).get('/api/workers').set(as())).body as { id: string; name: string }[]).find((w) => w.name === name)!;
+
+  it('creates a shift with its person in one request', async () => {
+    const times = later(3);
+    const grace = await workerNamed('Grace Patel');
+    const { organizationId } = await prisma.worker.findUniqueOrThrow({ where: { id: grace.id } });
+    const position = await prisma.position.create({ data: { organizationId, name: 'Test stocker' } });
+    const r = await request(app).post('/api/shifts').set(as()).send({ name: 'Stocker', ...times, positionId: position.id, workerId: grace.id });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(Array.isArray(r.body.warnings)).toBe(true);
+
+    const saved = await prisma.assignment.findMany({ where: { shiftId: r.body.id } });
+    expect(saved.map((a) => [a.workerId, a.status])).toEqual([[grace.id, 'ASSIGNED']]);
+    // It was never open, so nobody is told to fill it; the person on it is told.
+    const kinds = (await prisma.notification.findMany({ where: { shiftId: r.body.id } })).map((n) => n.kind);
+    expect(kinds).toContain('ASSIGNED');
+    expect(kinds).not.toContain('OPEN');
+
+    const list = (await request(app).get('/api/shifts').query({ from: times.startUtc.toISOString(), to: times.endUtc.toISOString() }).set(as())).body as {
+      id: string;
+      position: { name: string } | null;
+    }[];
+    expect(list.find((s) => s.id === r.body.id)?.position?.name).toBe('Test stocker');
+  });
+
+  it('leaves no empty shift when the person is already working', async () => {
+    const times = later(4);
+    const dana = await workerNamed('Dana Lee');
+    expect((await request(app).post('/api/shifts').set(as()).send({ name: 'Front', ...times, workerId: dana.id })).status).toBe(201);
+    const clash = await request(app).post('/api/shifts').set(as()).send({ name: 'Back', ...times, workerId: dana.id });
+    expect(clash.status).toBe(422);
+    expect(clash.body.issues.map((i: { code: string }) => i.code)).toContain('DOUBLE_BOOKED');
+    expect(await prisma.shift.count({ where: { name: 'Back', startUtc: times.startUtc } })).toBe(0);
+  });
+
+  it('refuses a worker from another business', async () => {
+    const times = later(5);
+    const other = await prisma.organization.create({ data: { name: 'Other Business', timezone: SITE_TZ } });
+    try {
+      const stranger = await prisma.worker.create({ data: { organizationId: other.id, name: 'Stranger', phone: '', email: 'stranger@example.com', color: '#bfdbfe' } });
+      const r = await request(app).post('/api/shifts').set(as()).send({ name: 'Sneaky', ...times, workerId: stranger.id });
+      expect(r.status).toBe(404);
+      expect(await prisma.shift.count({ where: { name: 'Sneaky' } })).toBe(0);
+    } finally {
+      await prisma.organization.delete({ where: { id: other.id } });
+    }
+  });
 });
