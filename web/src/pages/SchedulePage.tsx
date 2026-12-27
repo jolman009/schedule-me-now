@@ -9,7 +9,6 @@ import type { Coverage, Shift, Worker, ChainProblem, RulesConfig } from '../type
 import { addDays, calendarWeekRange, currentWeekStart, localDay, localWallToUtc, todayLocal, weekStartOf } from '../time';
 import { WeekView } from '../components/WeekView';
 import { MonthView, monthGridRange } from '../components/MonthView';
-import { PeopleView } from '../components/PeopleView';
 import { ShiftDialog } from '../components/ShiftDialog';
 import { AddPersonDialog } from '../components/AddPersonDialog';
 import { AddShiftDialog } from '../components/AddShiftDialog';
@@ -17,15 +16,23 @@ import { FillDialog } from '../components/FillDialog';
 import { CoverageTimeline, EarlyStartList, GapAlerts, UnderstaffedAlerts } from '../components/Coverage';
 import { ExportMenu, errorText, useUi } from '../components/ui';
 
+/** The day's shifts a worker isn't on (or called out of), ones that need people first. */
+function joinable(shifts: Shift[], { workerId, date }: { workerId: string; date: string }) {
+  const full = (s: Shift) => s.assignments.filter((a) => a.status === 'ASSIGNED').length >= s.headcount;
+  return shifts.filter((s) => s.localDate === date && !s.assignments.some((a) => a.workerId === workerId)).sort((a, b) => Number(full(a)) - Number(full(b)));
+}
+
 export function SchedulePage() {
   const [params, setParams] = useSearchParams();
-  const view: 'week' | 'month' | 'people' = params.get('view') === 'month' ? 'month' : params.get('view') === 'people' ? 'people' : 'week';
-  /** Week and People both show one schedule week. */
-  const weekly = view !== 'month';
+  // Old links to the People view open the week, which now has a row per person.
+  const view: 'week' | 'month' = params.get('view') === 'month' ? 'month' : 'week';
+  const weekly = view === 'week';
   const weekStart = weekStartOf(params.get('week') ?? currentWeekStart());
   const month = params.get('month') ?? localDay(weekStart).startOf('month').toISODate()!;
   const [openShiftId, setOpenShiftId] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  /** The day a new shift is being added to. */
+  const [adding, setAdding] = useState<string | null>(null);
+  const [giving, setGiving] = useState<{ workerId: string; date: string; start: number } | null>(null);
   const [filling, setFilling] = useState(false);
   /** Key of the block of time a person is being added to (looked up each time, so its counts stay current). */
   const [addTo, setAddTo] = useState<string | null>(null);
@@ -75,7 +82,7 @@ export function SchedulePage() {
   });
   const exportRange = measureRange ?? drawRange;
   const workers = useQuery({ queryKey: ['workers'], queryFn: () => api<Worker[]>('/workers') });
-  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<RulesConfig>('/admin/settings'), enabled: view === 'people' });
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<RulesConfig>('/admin/settings'), enabled: weekly });
 
   /** What "Fill open shifts" covers: the week shown, or the calendar month (not the whole grid). */
   const fillRange = useMemo(() => {
@@ -86,6 +93,7 @@ export function SchedulePage() {
 
   const go = (next: Record<string, string>) => setParams({ view, week: weekStart, ...next });
   const addBlock = addTo ? groupShiftBlocks(shifts.data ?? []).find((b) => b.key === addTo) : undefined;
+  const givingTo = giving ? workers.data?.find((w) => w.id === giving.workerId) : undefined;
   const openShift = shifts.data?.find((s) => s.id === openShiftId) ?? null;
   const weekHasShifts = (shifts.data ?? []).some((s) => weekStartOf(s.localDate) === weekStart);
 
@@ -123,7 +131,6 @@ export function SchedulePage() {
         <div className="segmented" role="group" aria-label="Calendar view">
           <button aria-pressed={view === 'week'} onClick={() => setParams({ view: 'week', week: weekStart })}>Week</button>
           <button aria-pressed={view === 'month'} onClick={() => setParams({ view: 'month', week: weekStart, month })}>Month</button>
-          <button aria-pressed={view === 'people'} onClick={() => setParams({ view: 'people', week: weekStart })}>People</button>
         </div>
         {weekly ? (
           <PeriodNav
@@ -172,7 +179,7 @@ export function SchedulePage() {
         </button>
         <button
           className="secondary"
-          onClick={() => setAdding(true)}
+          onClick={() => setAdding(weekly && (todayLocal() < weekStart || todayLocal() >= addDays(weekStart, 7)) ? weekStart : todayLocal())}
         >
           Add a shift
         </button>
@@ -189,40 +196,16 @@ export function SchedulePage() {
       {shifts.error && <p className="issue error">{errorText(shifts.error)}</p>}
 
       {view === 'week' ? (
-        <div className="week-layout">
-          <aside className="worker-palette card" aria-label="Workers">
-            <h2 style={{ marginTop: 0 }}>Workers</h2>
-            <p className="muted" style={{ fontSize: '0.85rem' }}>
-              Drag a worker onto a time card, or choose <strong>+ Add person</strong> on the card.
-            </p>
-            <div className="chips">
-              {(workers.data ?? []).filter((w) => w.active).map((w) => (
-                <div
-                  key={w.id}
-                  className="worker-chip"
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('text/worker-id', w.id);
-                    e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  style={{ background: w.color }}
-                >
-                  {w.name}
-                </div>
-              ))}
-            </div>
-          </aside>
-          <div style={{ minWidth: 0 }}>
-            <WeekView weekStart={weekStart} shifts={shifts.data ?? []} coverage={measureRange ? coverage.data : undefined} onOpenShift={(s) => setOpenShiftId(s.id)} onDropWorker={dropWorker} onAddPerson={(b) => setAddTo(b.key)} />
-          </div>
-        </div>
-      ) : view === 'people' ? (
-        <PeopleView
+        <WeekView
           weekStart={weekStart}
           shifts={shifts.data ?? []}
           workers={workers.data ?? []}
+          coverage={measureRange ? coverage.data : undefined}
           overtimeWeeklyHours={settings.data?.overtimeWeeklyHours ?? 40}
-          onOpenShift={(id) => setOpenShiftId(id)}
+          onOpenShift={setOpenShiftId}
+          onGiveShift={(workerId, date, start) => setGiving({ workerId, date, start })}
+          onAddShift={(date) => setAdding(date)}
+          onDropWorker={dropWorker}
         />
       ) : (
         <MonthView
@@ -246,14 +229,23 @@ export function SchedulePage() {
       )}
       {adding && (
         <AddShiftDialog
-          defaultDate={weekly && (todayLocal() < weekStart || todayLocal() >= addDays(weekStart, 7)) ? weekStart : todayLocal()}
-          onClose={() => setAdding(false)}
+          defaultDate={adding}
+          onClose={() => setAdding(null)}
           onCreated={(s) => {
-            setAdding(false);
+            setAdding(null);
             // Jump to the week the shift is in, then open it so workers can be added.
-            setParams({ view: view === 'people' ? 'people' : 'week', week: weekStartOf(s.localDate) });
+            setParams({ view: 'week', week: weekStartOf(s.localDate) });
             setOpenShiftId(s.id);
           }}
+        />
+      )}
+      {giving && givingTo && (
+        <AddShiftDialog
+          key={`${giving.workerId}-${giving.date}`}
+          defaultDate={giving.date}
+          defaultStart={giving.start}
+          give={{ worker: givingTo, shifts: joinable(shifts.data ?? [], giving) }}
+          onClose={() => setGiving(null)}
         />
       )}
       {openShift && (

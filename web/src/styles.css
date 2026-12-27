@@ -25,7 +25,6 @@
   --open-text: #ffffff;
   --early: #6d28d9;
   --radius: 8px;
-  --hour: 28px; /* week grid: pixels per hour */
   color-scheme: light;
 }
 
@@ -276,77 +275,80 @@ th { background: var(--surface-2); }
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.85rem; margin-top: 4px; }
 .legend i { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; border: 1px solid var(--border); }
 
-/* ---------- week grid ---------- */
-.week-layout { display: grid; grid-template-columns: 220px 1fr; gap: 12px; align-items: start; }
-.worker-palette { position: sticky; top: 8px; }
-.worker-chip {
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin: 4px 0; border-radius: 6px;
-  border: 2px solid var(--border); color: #0a0a0a; font-weight: 600; cursor: grab; user-select: none;
-}
-.worker-chip:active { cursor: grabbing; }
-.week-grid { display: grid; grid-template-columns: 48px repeat(7, minmax(110px, 1fr)); border: 2px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
-.week-grid .day-head { position: sticky; top: 0; background: var(--surface-2); padding: 6px; font-weight: 700; border-left: 1px solid var(--border); text-align: center; z-index: 2; min-height: 54px; }
-.week-grid .day-head.today { background: var(--primary); color: var(--primary-text); }
-.week-grid .dst { display: block; font-size: 0.7rem; font-weight: 700; color: var(--warn); }
-.week-grid .day-head.today .dst { color: inherit; }
-.hours-col { position: relative; height: calc(var(--hour) * 24); }
-.hours-col span { position: absolute; right: 4px; font-size: 0.7rem; color: var(--muted); transform: translateY(-50%); }
-.day-col { position: relative; isolation: isolate; container-type: inline-size; height: calc(var(--hour) * 24); border-left: 1px solid var(--border);
-  background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--hour) - 1px), var(--surface-2) calc(var(--hour) - 1px) var(--hour)); }
-/* One card per block of time, one row per person on their own color. */
-.block-card { background: var(--surface); border: 2px solid var(--border); border-radius: 6px; padding: 1px; display: flex; flex-direction: column; overflow: hidden; font-size: 0.78rem; line-height: 1.25; }
-/* Layered: the ring keeps a card on top apart from the one behind. Always above the GAP stripes. */
-.day-col .block-card { position: absolute; box-shadow: 0 0 0 2px var(--bg); }
-.block-head { font-weight: 700; padding: 0 3px; height: 16px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.block-rows { display: flex; flex-direction: column; flex: none; }
-.block-row {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 24px; min-height: 0; padding: 0 5px;
-  border: 1px solid #111827; border-radius: 4px; color: #0a0a0a; font-size: inherit; font-weight: 500; text-align: left; overflow: hidden; white-space: nowrap;
-}
-.block-row strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.block-hours { flex: none; }
-/* Shared first names: "Test Worker 1" where it fits, "Test 1" where it doesn't. */
-.name-brief, .names .name-long { display: none; }
-.names .name-brief { display: inline; }
-@container (max-width: 150px) { .name-long { display: none; } .name-brief { display: inline; } }
-.block-card.narrow .block-row, .block-card.narrow .block-add { padding: 0 2px; }
-.block-card.narrow .block-head { padding: 0 2px; }
-.block-job { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.block-row.open { background: var(--open-bg); color: var(--open-text); border: 2px dashed #fff; }
-.block-card .drop-target, .block-card.drop-target { outline: 4px solid var(--focus); outline-offset: -3px; }
-.block-row:focus-visible, .block-add:focus-visible { outline-offset: -3px; }
-.block-add { white-space: nowrap; overflow: hidden; justify-content: flex-start; flex: none; width: 100%; height: 24px; min-height: 0; padding: 0 5px; border: 0; background: transparent; color: var(--primary); font-size: inherit; }
-.block-add:hover { text-decoration: underline; }
-.block-detail { flex: none; padding: 0 5px; height: 16px; font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.block-detail .badge { margin-left: 4px; padding: 0 4px; font-size: 0.7rem; }
-/* Nobody on: red all over, so it still reads as uncovered hours at a glance. */
-.block-card.unfilled { background: var(--open-bg); color: var(--open-text); border-color: #7f1d1d; }
-.block-card.unfilled .block-add, .block-card.unfilled .block-detail { color: var(--open-text); }
-/* Short blocks: names only, side by side when even those don't stack. */
-.block-card.names, .block-card.line { padding: 0; border-width: 0; }
-.block-card.names .block-rows, .block-card.line .block-rows { flex: 1; min-height: 0; }
-.block-card.names .block-row { flex: 1; height: auto; min-height: 24px; }
-.block-card.line .block-rows { display: grid; grid-auto-rows: 1fr; }
-.block-card.line .block-row { flex: 1 1 0; height: auto; padding: 0 3px; }
-.early-block {
-  position: absolute; border-radius: 6px; padding: 3px 5px; font-size: 0.72rem; font-weight: 700;
-  color: #fff; background: repeating-linear-gradient(135deg, #5b21b6 0 8px, #7c3aed 8px 16px); border: 2px solid #2e1065; overflow: hidden;
-  cursor: pointer; text-align: left; min-height: 0; display: block;
-}
-.gap-mark { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(45deg, rgba(185,28,28,0.85) 0 6px, rgba(255,255,255,0.85) 6px 10px); pointer-events: none; border-top: 2px solid var(--gap); border-bottom: 2px solid var(--gap); }
-.gap-mark span { background: var(--gap); color: #fff; font-weight: 800; font-size: 0.75rem; padding: 1px 4px; }
+/* ---------- week: a row per person, each day a 24-hour line ---------- */
+.tl-summary { margin: 8px 0; }
+.tl-week { overflow-x: auto; border: 2px solid var(--border); border-radius: var(--radius); }
+.tl-week table { width: 100%; min-width: 1130px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.tl-week th, .tl-week td { padding: 0; border: 0; border-top: 1px solid var(--border); border-left: 1px solid var(--border); vertical-align: top; }
+.tl-week thead th { border-top: 0; padding: 8px 4px; background: var(--surface-2); text-align: center; vertical-align: middle; }
+.tl-week thead th.today { background: var(--primary); color: var(--primary-text); }
+.tl-week .dst { display: block; font-size: 0.7rem; color: var(--warn); }
+.tl-week thead th.today .dst { color: inherit; }
+/* Names stay put when the days scroll sideways. */
+.tl-week th:first-child { position: sticky; left: 0; z-index: 3; width: 184px; padding: 5px 8px; border-left: 0; background: var(--bg); text-align: left; line-height: 1.25; }
+.tl-week thead th:first-child { background: var(--surface-2); }
+.tl-week th[draggable='true'] { cursor: grab; user-select: none; }
+.tl-week th[draggable='true']:active { cursor: grabbing; }
+.tl-week .tl-coverage th, .tl-week .tl-coverage td { background: var(--surface); }
+.tl-week .tl-open th { color: var(--danger); }
+.tl-week .dot, .tl-days .dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--border); }
+.tl-about { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 5px; }
+.tl-facts { font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+.tl-week th > .tl-facts { display: block; }
+.tl-about .badge { padding: 0 5px; font-size: 0.7rem; }
 
-/* Agenda list (used on phones, and as the accessible list everywhere) */
-.agenda { display: none; }
-.agenda .day { margin-bottom: 12px; }
-.agenda .item { display: flex; gap: 8px; align-items: stretch; margin: 6px 0; }
-.agenda .item button { flex: 1; text-align: left; justify-content: flex-start; color: #0a0a0a; border: 2px solid #111827; flex-wrap: wrap; }
-.agenda .block-card { font-size: 0.95rem; padding: 4px; margin: 6px 0; }
-.agenda .block-head { height: auto; padding: 2px 6px 4px; }
-.agenda .block-rows { gap: 4px; }
-.agenda .block-row { height: auto; min-height: 44px; padding: 4px 10px; gap: 8px; }
-.agenda .block-add { height: 44px; padding: 0 10px; }
-.agenda .block-detail { height: auto; padding: 0 10px 4px; font-size: 0.85rem; white-space: normal; }
+.tl-cover { position: relative; height: 26px; margin-top: 4px; overflow: hidden; }
+.tl-cover span { position: absolute; top: 0; bottom: 0; overflow: hidden; color: #fff; font-size: 0.72rem; font-weight: 700; line-height: 26px; text-align: center; }
+.tl-cover .on1 { background: #15803d; }
+.tl-cover .on2 { background: #166534; }
+.tl-cover .on3 { background: #0b3d20; }
+.tl-cover .closed { background: var(--border); }
+.tl-cover .gap { background: repeating-linear-gradient(45deg, #b91c1c 0 6px, #fff 6px 9px); }
+.tl-cover .gap b { padding: 1px 4px; background: #b91c1c; }
+.tl-axis { display: flex; justify-content: space-between; padding: 0 2px; font-size: 0.65rem; line-height: 16px; color: var(--muted); }
+
+.tl-line { --bar: 28px; --mark: color-mix(in srgb, var(--border) 30%, transparent); position: relative; min-height: calc(var(--lanes) * (var(--bar) + 4px) + 12px);
+  background: linear-gradient(var(--mark), var(--mark)) 25% 0 / 1px 100% no-repeat, linear-gradient(var(--mark), var(--mark)) 50% 0 / 1px 100% no-repeat, linear-gradient(var(--mark), var(--mark)) 75% 0 / 1px 100% no-repeat; }
+.tl-line.time-off { background: repeating-linear-gradient(135deg, var(--surface-2) 0 5px, transparent 5px 10px); }
+/* In the table, a line fills its row even when the name beside it is taller. */
+.tl-week td { height: 1px; }
+.tl-week .tl-line { height: 100%; }
+.tl-off { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.78rem; font-weight: 700; color: var(--muted); }
+.tl-empty { position: absolute; inset: 0; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--primary); font-size: 1.1rem; }
+.tl-empty span { opacity: 0; }
+.tl-empty:hover, .tl-empty:focus-visible { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.tl-empty:hover span, .tl-empty:focus-visible span { opacity: 1; }
+.tl-empty:focus-visible { outline-offset: -3px; }
+.tl-bar { position: absolute; top: calc(7px + var(--lane) * (var(--bar) + 4px)); height: var(--bar); min-height: 0; min-width: 6px; padding: 0; border: 0; border-radius: 5px;
+  display: flex; justify-content: flex-start; gap: 0; background: transparent; color: var(--text); font-size: 0.75rem; font-weight: 700; line-height: 1; white-space: nowrap; }
+.tl-bar.left { flex-direction: row-reverse; }
+.tl-bar:focus-visible { z-index: 1; outline-offset: 1px; }
+.tl-fill { flex: none; height: 100%; min-width: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1.5px solid #111827; border-radius: 5px; color: #0a0a0a; }
+.tl-hours { flex: 1; min-width: 0; overflow: hidden; white-space: normal; margin: 0 3px; padding: 0 1px; border-radius: 3px; background: var(--bg); align-self: center; line-height: 1.1; text-align: left; }
+.tl-bar.left .tl-hours { text-align: right; }
+.tl-bar.from-prev .tl-fill { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.tl-bar.to-next .tl-fill { border-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.tl-bar.open .tl-fill { background: var(--open-bg); color: var(--open-text); border: 2px dashed #fff; box-shadow: 0 0 0 1.5px var(--open-bg); }
+.tl-bar.early .tl-fill { background: repeating-linear-gradient(135deg, #5b21b6 0 5px, #8b5cf6 5px 10px); }
+.tl-bar.called-out { opacity: 0.75; text-decoration: line-through; }
+.tl-bar.called-out .tl-fill { border-style: dashed; }
+.tl-bar.problem .tl-fill { box-shadow: 0 0 0 3px var(--danger); }
+.tl-bar.drop-target { outline: 4px solid var(--focus); outline-offset: 1px; }
+
+@media (max-width: 1250px) { .tl-week th:first-child { width: 150px; } }
+
+/* Phones: one day at a time. */
+.tl-days { display: none; }
+.tl-day { margin-bottom: 20px; }
+.tl-day h3 { margin: 0 0 4px; }
+.tl-person { display: grid; grid-template-columns: 108px minmax(0, 1fr); border-top: 1px solid var(--border); }
+.tl-name { align-self: center; padding-right: 6px; font-size: 0.88rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.tl-person.tl-open .tl-name { color: var(--danger); }
+.tl-day .tl-line { --bar: 40px; }
+.tl-day > button { margin-top: 6px; }
+.tl-everyone summary { font-weight: 700; min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.tl-everyone ul { list-style: none; margin: 0; padding: 0; }
+.tl-everyone li { padding: 8px 0; border-top: 1px solid var(--border); }
 
 /* ---------- month ---------- */
 .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 2px solid var(--border); border-radius: var(--radius); }
@@ -394,12 +396,8 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 
 @media (max-width: 600px) { .hide-sm { display: none; } }
 @media (max-width: 900px) {
-  .week-layout { grid-template-columns: 1fr; }
-  /* The phone agenda has no drop targets (and dragging needs a mouse), so the Workers box is hidden.
-     "+ Add person" on a card lists the available workers. */
-  .worker-palette { display: none; }
-  .week-grid { display: none; }
-  .agenda { display: block; }
+  .tl-week, .tl-hint { display: none; }
+  .tl-days { display: block; }
   .month-cell { min-height: 72px; }
   .month-cell .month-block { display: none; }
   .month-cell .count { display: block; }
@@ -412,7 +410,7 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 }
 
 @media print {
-  .app-header, .toolbar, .worker-palette, .toasts { display: none !important; }
+  .app-header, .toolbar, .tl-hint, .toasts { display: none !important; }
 }
 
 /* ---------- public pages: landing + sign-in ---------- */
@@ -485,27 +483,6 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 8px 0 12px; }
 .filters label { display: grid; gap: 2px; font-size: 0.85rem; }
 
-/* Schedule: People view (one row per worker, one column per day) */
-.people-grid { min-width: 900px; table-layout: fixed; }
-.people-grid th:first-child { width: 150px; text-align: left; }
-.people-grid th:last-child, .people-grid td.people-hours { width: 120px; }
-.people-grid td { vertical-align: top; padding: 4px; }
-.people-grid th.today { text-decoration: underline; }
-.people-grid .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
-.people-grid td.time-off { background: var(--surface-2); }
-.people-grid tr.unscheduled th { color: var(--muted); }
-.people-grid tr.open-row { background: var(--warn-bg); }
-.people-shift {
-  display: grid; gap: 1px; width: 100%; margin: 2px 0; padding: 4px 6px; min-height: 0; text-align: left;
-  font-size: 0.8rem; font-weight: 400; line-height: 1.25; border-radius: 6px;
-  background: var(--surface); color: inherit; border: 1px solid var(--border);
-}
-.people-shift-name { font-weight: 700; }
-.people-shift.called-out { text-decoration: line-through; opacity: 0.75; }
-.people-shift.problem { border: 2px solid var(--danger); background: var(--danger-bg); color: var(--danger); }
-.people-shift.open { border: 2px dashed var(--warn); color: var(--warn); background: transparent; }
-.people-flag { font-size: 0.75rem; font-weight: 700; }
-
 /* Fill open shifts preview */
 .fill-day h4 { margin: 12px 0 4px; font-size: 0.95rem; }
 .fill-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -561,7 +538,4 @@ dialog::backdrop { background: rgba(0,0,0,0.6); }
   .stat-grid .coverage-pct { font-size: 1rem; padding: 2px 6px; }
   .stat-grid .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
-  /* Early starts in the phone agenda: smaller and on fewer lines. */
-  .agenda .item { margin: 4px 0; }
-  .agenda .item button { padding: 6px 10px; min-height: 44px; gap: 0 4px; line-height: 1.3; }
 }

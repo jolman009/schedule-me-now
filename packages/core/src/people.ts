@@ -101,8 +101,11 @@ export function peopleWeek(weekStart: string, shifts: PeopleShift[], workers: Pe
     for (const a of shift.assignments) byWorker.set(a.workerId, [...(byWorker.get(a.workerId) ?? []), { shift, a }]);
   }
 
+  // Anyone on a shift given here, even one that began the week before.
+  const worked = new Set(shifts.flatMap((s) => s.assignments.map((a) => a.workerId)));
+
   const rows = workers
-    .filter((w) => w.active || byWorker.has(w.id))
+    .filter((w) => w.active || worked.has(w.id))
     .map((w): PeopleRow => {
       const mine = byWorker.get(w.id) ?? [];
       const times: AssignmentTimes[] = mine.map(({ shift, a }) => ({

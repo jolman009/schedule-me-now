@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardDensity, compactRange, defaultAddTarget, groupShiftBlocks, lineColumns, overlapNotes, rowNames, type BlockShift } from '../src';
+import { compactRange, defaultAddTarget, groupShiftBlocks, rowNames, type BlockShift } from '../src';
 
 const at = (h: number) => new Date(Date.UTC(2026, 0, 5, h));
 const shift = (id: string, startH: number, endH: number, people: string[], extra: Partial<BlockShift> = {}): BlockShift => ({
@@ -52,28 +52,11 @@ describe('groupShiftBlocks: everyone working the same hours', () => {
   });
 });
 
-describe('overlapNotes: blocks that partly overlap', () => {
-  it('notes the overlap both ways, but not a handoff', () => {
-    const blocks = groupShiftBlocks([shift('m', 9, 17, ['Maria Lopez']), shift('j', 13, 21, ['James Hall']), shift('a', 21, 23, ['Ana'])]);
-    const notes = overlapNotes(blocks);
-    const overlap = { start: at(13).getTime(), end: at(17).getTime() };
-    expect(notes.get(blocks[0].key)).toEqual([{ names: ['James'], ...overlap }]);
-    expect(notes.get(blocks[1].key)).toEqual([{ names: ['Maria'], ...overlap }]);
-    expect(notes.has(blocks[2].key)).toBe(false);
-  });
-});
-
 describe('defaultAddTarget: which shift a new person joins', () => {
   it('is the first shift with an open spot, else the first', () => {
     const [mixed] = groupShiftBlocks([shift('full', 9, 17, ['Maria']), shift('open', 9, 17, [])]);
     const [full] = groupShiftBlocks([shift('one', 9, 17, ['Maria']), shift('two', 9, 17, ['James'])]);
     expect([defaultAddTarget(mixed), defaultAddTarget(full)]).toEqual(['open', 'one']);
-  });
-});
-
-describe('cardDensity: how much fits', () => {
-  it('drops the add button first, then the hours, then puts rows side by side', () => {
-    expect([94, 93, 70, 69, 48, 47].map((h) => cardDensity(h, 2))).toEqual(['full', 'compact', 'compact', 'names', 'names', 'line']);
   });
 });
 
@@ -86,14 +69,6 @@ describe('rowNames: short names that stay clear', () => {
     const blocks = groupShiftBlocks([shift('a', 0, 8, ['Test Worker 1', 'Joel Guzman']), shift('b', 8, 16, ['Test Worker 2']), shift('c', 16, 20, ['Joel Guzman'])]);
     const everyone = blocks.flatMap((b) => b.rows);
     expect(blocks.map((b) => rowNames(b.rows, everyone))).toEqual([['Test Worker 1', 'Joel'], ['Test Worker 2'], ['Joel']]);
-  });
-  it('in a narrow card, shortens shared names but still tells them apart', () => {
-    const [b] = groupShiftBlocks([shift('a', 0, 8, ['Test Worker 1', 'Maria Lopez', 'Maria Gray', 'Test Worker 2', 'Ana Lee', 'Ana Lima', 'Joel Guzman'], { headcount: 7 })]);
-    expect(rowNames(b.rows, b.rows, true)).toEqual(['Test 1', 'Maria L.', 'Maria G.', 'Test 2', 'Ana Lee', 'Ana Lima', 'Joel']);
-  });
-  it('names overlaps the same way', () => {
-    const blocks = groupShiftBlocks([shift('a', 0, 8, ['Test Worker 1']), shift('b', 6, 10, ['Test Worker 2'])]);
-    expect(overlapNotes(blocks).get(blocks[0].key)![0].names).toEqual(['Test Worker 2']);
   });
 });
 
@@ -116,12 +91,5 @@ describe('jobs with the same position in one block', () => {
     const position = { name: 'Cashier' };
     const [b] = groupShiftBlocks([shift('f', 9, 17, ['Maria'], { name: 'Front register', position }), shift('d', 9, 17, ['James'], { name: 'Drive-thru', position }), shift('s', 9, 17, ['Ana'], { name: 'Stocker' })]);
     expect(b.rows.map((r) => r.job)).toEqual(['Cashier (Front register)', 'Cashier (Drive-thru)', 'Stocker']);
-  });
-});
-
-describe('lineColumns: crowded short cards use every row they have', () => {
-  it('uses as few columns as fit the height', () => {
-    // Five people on 4 hours (110px) → 4 rows fit, so 2 columns, not 5 slivers.
-    expect([lineColumns(110, 5), lineColumns(54, 3), lineColumns(26, 2), lineColumns(14, 2)]).toEqual([2, 2, 2, 2]);
   });
 });
