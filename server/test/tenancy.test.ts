@@ -30,7 +30,8 @@ beforeAll(async () => {
   expect(created.status).toBe(201);
 
   const worker = await prisma.worker.findFirstOrThrow({ where: { organizationId: 'org_demo', name: 'Hank Miller' }, include: { timeOff: true } });
-  const assignment = await prisma.assignment.findFirstOrThrow({ where: { organizationId: 'org_demo' } });
+  // Other test files call people out in the same data, so ask for one that's still on.
+  const assignment = await prisma.assignment.findFirstOrThrow({ where: { organizationId: 'org_demo', status: 'ASSIGNED' } });
   ids.worker = worker.id;
   ids.timeOff = worker.timeOff[0].id;
   ids.assignment = assignment.id;

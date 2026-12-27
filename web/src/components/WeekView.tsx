@@ -1,4 +1,4 @@
-import { EARLY_START_LABEL, cardDensity, defaultAddTarget, groupShiftBlocks, layoutLanes, lineColumns, overlapNotes, type ShiftBlock } from '@shift/core';
+import { EARLY_START_LABEL, cardDensity, defaultAddTarget, fullCardPx, groupShiftBlocks, layoutCards, lineColumns, overlapNotes, type CardPlacement, type ShiftBlock } from '@shift/core';
 import type { Coverage, Shift } from '../types';
 import { addDays, dstDayLabel, fmtRange, hours, localDay, splitByLocalDay, todayLocal } from '../time';
 import { BlockCard } from './BlockCard';
@@ -16,11 +16,20 @@ interface Props {
 const HOUR_PX = 28;
 const y = (min: number) => (min / 60) * HOUR_PX;
 
-/** Horizontal position for a block in lane `lane` of `lanes` (3px padding each side, 2px between lanes). */
-const laneStyle = (lane: number, lanes: number): React.CSSProperties =>
-  lanes === 1
-    ? {}
-    : { left: `calc(3px + (100% - 6px) * ${lane} / ${lanes})`, width: `calc((100% - 6px) / ${lanes} - 2px)`, right: 'auto' };
+/** Width of `n` of `lanes` equal parts of a day column (3px padding each side). */
+const part = (n: number, lanes: number) => `(100% - 6px) * ${n} / ${lanes}`;
+
+/** Where a card sits across the column, and how much of its right side other cards share. */
+function across({ lane, lanes, extends: extended, inset, order }: CardPlacement<unknown>): React.CSSProperties {
+  const rest = part(lanes - lane - 1, lanes);
+  return {
+    left: `calc(3px + ${part(lane, lanes)} + ${Math.min(inset, 3) * 14}px)`,
+    right: extended ? 3 : `calc(3px + ${rest})`,
+    fontSize: lanes > 2 ? '0.7rem' : undefined,
+    paddingRight: extended && lane < lanes - 1 ? `calc(${rest} + 1px)` : undefined,
+    zIndex: order + 1,
+  };
+}
 
 const activeAssignments = (s: Shift) => s.assignments.filter((a) => a.status === 'ASSIGNED');
 
@@ -45,6 +54,7 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onAddPerson
   const gapPieces = (coverage?.gaps ?? []).flatMap((g) => splitByLocalDay(g.start, g.end).map((p) => ({ p, g })));
 
   const blocks = groupShiftBlocks(shifts);
+  const everyone = blocks.flatMap((b) => b.rows);
   const notes = overlapNotes(blocks);
   const piecesOn = (d: string) =>
     blocks.flatMap((block) => splitByLocalDay(block.start, block.end).filter((p) => p.localDate === d).map((piece) => ({ block, piece })));
@@ -68,24 +78,26 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onAddPerson
           ))}
         </div>
         {days.map((d) => {
-          // Everyone on the same hours shares a card; blocks that only partly overlap (and early
-          // starts) sit side by side, so every one stays visible and clickable.
+          // Everyone on the same hours shares a card. Cards that only partly overlap (and early
+          // starts) are layered, without covering each other's names or buttons.
+          const minutes = (px: number) => (px / HOUR_PX) * 60;
           const items = [
-            ...piecesOn(d).map(({ block, piece }) => ({ kind: 'block' as const, block, piece, startMinute: piece.startMinute, endMinute: piece.endMinute })),
+            ...piecesOn(d).map(({ block, piece }) => ({ kind: 'block' as const, block, piece, startMinute: piece.startMinute, endMinute: piece.endMinute, needMinutes: minutes(fullCardPx(block.rows.length) + 2) })),
             ...early
               .filter((e) => e.piece.localDate === d)
-              .map((e) => ({ kind: 'early' as const, ...e, startMinute: e.piece.startMinute, endMinute: e.piece.endMinute })),
+              .map((e) => ({ kind: 'early' as const, ...e, startMinute: e.piece.startMinute, endMinute: e.piece.endMinute, needMinutes: Infinity })),
           ];
           return (
             <div key={d} className="day-col" aria-label={`${dayName(d)} ${d}`}>
-              {layoutLanes(items).map(({ item, lane, lanes }) => {
+              {layoutCards(items).map((place) => {
+                const { item, lanes, clearMinutes } = place;
                 if (item.kind === 'early') {
                   const { piece, shift, assignment } = item;
                   return (
                     <button
                       key={`early-${assignment.id}-${piece.localDate}`}
                       className="early-block"
-                      style={{ top: y(piece.startMinute), height: Math.max(y(piece.endMinute - piece.startMinute) - 2, 14), ...laneStyle(lane, lanes) }}
+                      style={{ top: y(piece.startMinute), height: Math.max(y(piece.endMinute - piece.startMinute) - 2, 14), ...across(place) }}
                       onClick={() => onOpenShift(shift)}
                       title={`${assignment.worker.name}: ${EARLY_START_LABEL}`}
                       aria-label={`${assignment.worker.name} ${EARLY_START_LABEL}, ${hours(piece.realMinutes)} before ${shift.name}. Planned handoff overlap with the previous worker.`}
@@ -96,17 +108,18 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onAddPerson
                 }
                 const { block, piece } = item;
                 const height = Math.max(y(piece.endMinute - piece.startMinute) - 2, 14);
-                const spare = height - (46 + 24 * block.rows.length);
+                const spare = Math.min(height, y(clearMinutes) - 2) - fullCardPx(block.rows.length);
                 return (
                   <BlockCard
                     key={`${block.key}-${piece.localDate}`}
                     block={block}
+                    everyone={everyone}
                     piece={piece}
                     density={cardDensity(height, block.rows.length)}
                     columns={lineColumns(height, block.rows.length)}
                     narrow={lanes > 1}
                     maxDetails={Math.floor(spare / 16)}
-                    style={{ top: y(piece.startMinute), height, ...laneStyle(lane, lanes) }}
+                    style={{ top: y(piece.startMinute), height, ...across(place) }}
                     onOpenShift={onOpenShift}
                     onAddPerson={onAddPerson}
                     onDropWorker={onDropWorker && ((workerId, shiftId) => onDropWorker(shiftId ?? defaultAddTarget(block), workerId))}
@@ -152,7 +165,7 @@ export function WeekView({ weekStart, shifts, coverage, onOpenShift, onAddPerson
                   </div>
                 ))}
               {piecesOn(d).map(({ block, piece }) => (
-                <BlockCard key={block.key} block={block} piece={piece} density="full" notes={notes.get(block.key)} fullNames onOpenShift={onOpenShift} onAddPerson={onAddPerson} />
+                <BlockCard key={block.key} block={block} everyone={everyone} piece={piece} density="full" notes={notes.get(block.key)} fullNames onOpenShift={onOpenShift} onAddPerson={onAddPerson} />
               ))}
             </section>
           );

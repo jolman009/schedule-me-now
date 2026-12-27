@@ -72,8 +72,8 @@ describe('defaultAddTarget: which shift a new person joins', () => {
 });
 
 describe('cardDensity: how much fits', () => {
-  it('drops the header first, then puts rows side by side', () => {
-    expect([cardDensity(94, 2), cardDensity(93, 2), cardDensity(48, 2), cardDensity(47, 2)]).toEqual(['full', 'names', 'names', 'line']);
+  it('drops the add button first, then the hours, then puts rows side by side', () => {
+    expect([94, 93, 70, 69, 48, 47].map((h) => cardDensity(h, 2))).toEqual(['full', 'compact', 'compact', 'names', 'names', 'line']);
   });
 });
 
@@ -81,6 +81,19 @@ describe('rowNames: short names that stay clear', () => {
   it('uses first names, but full names for people who share one', () => {
     const [b] = groupShiftBlocks([shift('a', 9, 17, ['Maria Lopez', 'James Hall', 'Maria Gray'], { headcount: 4 })]);
     expect(rowNames(b.rows)).toEqual(['Maria Lopez', 'James', 'Maria Gray', 'OPEN']);
+  });
+  it('also uses full names when the same first name is on another card', () => {
+    const blocks = groupShiftBlocks([shift('a', 0, 8, ['Test Worker 1', 'Joel Guzman']), shift('b', 8, 16, ['Test Worker 2']), shift('c', 16, 20, ['Joel Guzman'])]);
+    const everyone = blocks.flatMap((b) => b.rows);
+    expect(blocks.map((b) => rowNames(b.rows, everyone))).toEqual([['Test Worker 1', 'Joel'], ['Test Worker 2'], ['Joel']]);
+  });
+  it('in a narrow card, shortens shared names but still tells them apart', () => {
+    const [b] = groupShiftBlocks([shift('a', 0, 8, ['Test Worker 1', 'Maria Lopez', 'Maria Gray', 'Test Worker 2', 'Ana Lee', 'Ana Lima', 'Joel Guzman'], { headcount: 7 })]);
+    expect(rowNames(b.rows, b.rows, true)).toEqual(['Test 1', 'Maria L.', 'Maria G.', 'Test 2', 'Ana Lee', 'Ana Lima', 'Joel']);
+  });
+  it('names overlaps the same way', () => {
+    const blocks = groupShiftBlocks([shift('a', 0, 8, ['Test Worker 1']), shift('b', 6, 10, ['Test Worker 2'])]);
+    expect(overlapNotes(blocks).get(blocks[0].key)![0].names).toEqual(['Test Worker 2']);
   });
 });
 

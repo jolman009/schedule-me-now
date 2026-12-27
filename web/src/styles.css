@@ -291,12 +291,12 @@ th { background: var(--surface-2); }
 .week-grid .day-head.today .dst { color: inherit; }
 .hours-col { position: relative; height: calc(var(--hour) * 24); }
 .hours-col span { position: absolute; right: 4px; font-size: 0.7rem; color: var(--muted); transform: translateY(-50%); }
-.day-col { position: relative; height: calc(var(--hour) * 24); border-left: 1px solid var(--border);
+.day-col { position: relative; isolation: isolate; container-type: inline-size; height: calc(var(--hour) * 24); border-left: 1px solid var(--border);
   background-image: repeating-linear-gradient(to bottom, transparent 0 calc(var(--hour) - 1px), var(--surface-2) calc(var(--hour) - 1px) var(--hour)); }
 /* One card per block of time, one row per person on their own color. */
 .block-card { background: var(--surface); border: 2px solid var(--border); border-radius: 6px; padding: 1px; display: flex; flex-direction: column; overflow: hidden; font-size: 0.78rem; line-height: 1.25; }
-/* Above the GAP stripes, so an unfilled card can still be read. */
-.day-col .block-card { position: absolute; left: 3px; right: 3px; z-index: 1; }
+/* Layered: the ring keeps a card on top apart from the one behind. Always above the GAP stripes. */
+.day-col .block-card { position: absolute; box-shadow: 0 0 0 2px var(--bg); }
 .block-head { font-weight: 700; padding: 0 3px; height: 16px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .block-rows { display: flex; flex-direction: column; flex: none; }
 .block-row {
@@ -304,6 +304,13 @@ th { background: var(--surface-2); }
   border: 1px solid #111827; border-radius: 4px; color: #0a0a0a; font-size: inherit; font-weight: 500; text-align: left; overflow: hidden; white-space: nowrap;
 }
 .block-row strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.block-hours { flex: none; }
+/* Shared first names: "Test Worker 1" where it fits, "Test 1" where it doesn't. */
+.name-brief, .names .name-long { display: none; }
+.names .name-brief { display: inline; }
+@container (max-width: 150px) { .name-long { display: none; } .name-brief { display: inline; } }
+.block-card.narrow .block-row, .block-card.narrow .block-add { padding: 0 2px; }
+.block-card.narrow .block-head { padding: 0 2px; }
 .block-job { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .block-row.open { background: var(--open-bg); color: var(--open-text); border: 2px dashed #fff; }
 .block-card .drop-target, .block-card.drop-target { outline: 4px solid var(--focus); outline-offset: -3px; }
@@ -322,7 +329,7 @@ th { background: var(--surface-2); }
 .block-card.line .block-rows { display: grid; grid-auto-rows: 1fr; }
 .block-card.line .block-row { flex: 1 1 0; height: auto; padding: 0 3px; }
 .early-block {
-  position: absolute; left: 52%; right: 3px; border-radius: 6px; padding: 3px 5px; font-size: 0.72rem; font-weight: 700;
+  position: absolute; border-radius: 6px; padding: 3px 5px; font-size: 0.72rem; font-weight: 700;
   color: #fff; background: repeating-linear-gradient(135deg, #5b21b6 0 8px, #7c3aed 8px 16px); border: 2px solid #2e1065; overflow: hidden;
   cursor: pointer; text-align: left; min-height: 0; display: block;
 }

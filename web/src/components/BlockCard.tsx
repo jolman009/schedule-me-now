@@ -1,18 +1,20 @@
 import { useState } from 'react';
-import { formatMoney, rowNames, type CardDensity, type DaySegment, type OverlapNote, type ShiftBlock } from '@shift/core';
+import { formatMoney, rowNames, type BlockRow, type CardDensity, type DaySegment, type OverlapNote, type ShiftBlock } from '@shift/core';
 import type { Shift } from '../types';
 import { compactRange, fmtRange, inTz } from '../time';
 
 interface Props {
   block: ShiftBlock<Shift>;
+  /** Everyone on screen, so people who share a first name get their full one. */
+  everyone: BlockRow[];
   /** The part of the block drawn in this day (overnight blocks show in two). */
   piece: DaySegment;
   density: CardDensity;
-  /** Other blocks that partly overlap (phone list; the desktop grid shows them side by side). */
+  /** Other blocks that partly overlap (phone list; the desktop grid layers them). */
   notes?: OverlapNote[];
   /** Phone list: full names. */
   fullNames?: boolean;
-  /** Sharing its column with another card: shorter wording. */
+  /** Sharing its width with another card: names and hours only. */
   narrow?: boolean;
   /** Side-by-side columns for a `line` card. */
   columns?: number;
@@ -39,9 +41,11 @@ export function blockLabel(b: ShiftBlock<Shift>) {
 }
 
 /** Everyone working the same hours, one row each. Click a row for that shift's details. */
-export function BlockCard({ block, piece, density, notes = [], fullNames, narrow, columns, maxDetails = Infinity, style, onOpenShift, onAddPerson, onDropWorker }: Props) {
+export function BlockCard({ block, everyone, piece, density, notes = [], fullNames, narrow, columns, maxDetails = Infinity, style, onOpenShift, onAddPerson, onDropWorker }: Props) {
   const [over, setOver] = useState<string | null>(null);
-  const names = rowNames(block.rows);
+  const names = rowNames(block.rows, everyone, narrow);
+  // Swapped in by CSS where the column is too slim for a full name.
+  const briefNames = rowNames(block.rows, everyone, true);
   const shiftOf = (id: string) => block.shifts.find((s) => s.id === id)!;
 
   /** Drop target for a row (that shift) or, with no id, the rest of the card. */
@@ -73,10 +77,10 @@ export function BlockCard({ block, piece, density, notes = [], fullNames, narrow
   const label = blockLabel(block) + (piece.continuesFromPrevDay ? ', continued from the day before' : piece.continuesToNextDay ? ', continues the next day' : '');
 
   return (
-    <div role="group" aria-label={label} title={label} className={`block-card ${density} ${block.working === 0 ? 'unfilled' : ''} ${over === 'card' ? 'drop-target' : ''}`} style={style} {...drop()}>
-      {density === 'full' && (
+    <div role="group" aria-label={label} title={label} className={`block-card ${density} ${narrow ? 'narrow' : ''} ${block.working === 0 ? 'unfilled' : ''} ${over === 'card' ? 'drop-target' : ''}`} style={style} {...drop()}>
+      {(density === 'full' || density === 'compact') && (
         <div className="block-head">
-          {narrow ? compactRange(block.start, block.end) : `${clock(block.start)}–${clock(block.end)}`} · {block.working} on
+          {narrow ? compactRange(block.start, block.end) : `${clock(block.start)}–${clock(block.end)} · ${block.working} on`}
         </div>
       )}
       <div className="block-rows" style={density === 'line' && columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
@@ -90,10 +94,20 @@ export function BlockCard({ block, piece, density, notes = [], fullNames, narrow
             {...drop(r.shiftId)}
           >
             <strong>
-              {r.kind === 'person' && fullNames ? r.name : names[i]}
+              {r.kind === 'person' && fullNames ? (
+                r.name
+              ) : names[i] === briefNames[i] ? (
+                names[i]
+              ) : (
+                <>
+                  <span className="name-long">{names[i]}</span>
+                  <span className="name-brief">{briefNames[i]}</span>
+                </>
+              )}
               {r.kind === 'open' && r.spots > 1 && ` ×${r.spots}`}
             </strong>
-            {density !== 'line' && <span className="block-job">{r.job}</span>}
+            {!narrow && density === 'names' && <span className="block-hours">{compactRange(block.start, block.end)}</span>}
+            {!narrow && density !== 'line' && <span className="block-job">{r.job}</span>}
           </button>
         ))}
       </div>
