@@ -2,8 +2,7 @@
 import { groupShiftBlocks, rowNames, type BlockRow, type ShiftBlock } from '@shift/core';
 import { DateTime } from 'luxon';
 import type { Coverage, Shift } from '../types';
-import { addDays, inTz, localDay, splitByLocalDay, todayLocal, weekStartOf, weekdayOrder } from '../time';
-import { blockDay, blockLabel } from './BlockCard';
+import { addDays, inTz, localDay, splitByLocalDay, todayLocal, weekStartOf, weekdayOrder, fmtRange } from '../time';
 
 interface Props {
   month: string; // YYYY-MM-01
@@ -71,6 +70,16 @@ export function MonthView({ month, shifts, coverage, onOpenShift, onOpenWeek }: 
       })}
     </div>
   );
+}
+
+/** The local day a block starts on. */
+const blockDay = (b: ShiftBlock<Shift>) => inTz(b.start).toISODate()!;
+const hasCallout = (b: ShiftBlock<Shift>) => b.shifts.some((s) => s.assignments.some((a) => a.status === 'CALLED_OUT'));
+
+/** "Mon 9:00 AM – 5:00 PM: Maria (Cashier), 1 open (Stocker)" for screen readers and tooltips. */
+function blockLabel(b: ShiftBlock<Shift>) {
+  const who = b.rows.map((r) => (r.kind === 'person' ? `${r.name} (${r.job})` : `${r.spots} open (${r.job})`));
+  return `${fmtRange(b.start, b.end)}: ${who.join(', ')}${hasCallout(b) ? ', call-out' : ''}`;
 }
 
 /** One block of time: its start, then each person on their own color. */

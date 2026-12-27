@@ -11,5 +11,5 @@ export * from './attention';
 export * from './people';
 export * from './autofill';
 export * from './timeOffRules';
-export * from './layout';
+export * from './timeline';
 export * from './blocks';

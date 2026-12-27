@@ -32,14 +32,6 @@ export interface ShiftBlock<T> {
   openSpots: number;
 }
 
-/** Part of a block's hours shared with another block. */
-export interface OverlapNote {
-  /** Short names (see rowNames); empty when nobody is on the other block. */
-  names: string[];
-  start: number;
-  end: number;
-}
-
 const toMs = (d: string | Date) => new Date(d).getTime();
 
 /**
@@ -86,67 +78,21 @@ export function groupShiftBlocks<T extends BlockShift>(shifts: T[]): ShiftBlock<
   return [...blocks.values()].sort((a, b) => a.start - b.start || a.end - b.end);
 }
 
-/** For each block that partly overlaps others: who, and when. Back-to-back blocks don't overlap. */
-export function overlapNotes(blocks: ShiftBlock<BlockShift>[]): Map<string, OverlapNote[]> {
-  const notes = new Map<string, OverlapNote[]>();
-  const everyone = blocks.flatMap((b) => b.rows);
-  for (const b of blocks) {
-    const found = blocks
-      .filter((o) => o !== b && o.start < b.end && b.start < o.end)
-      .map((o) => ({
-        names: rowNames(o.rows.filter((r) => r.kind === 'person'), everyone),
-        start: Math.max(o.start, b.start),
-        end: Math.min(o.end, b.end),
-      }));
-    if (found.length) notes.set(b.key, found);
-  }
-  return notes;
-}
-
 /** The shift a new person joins unless told otherwise: the first with an open spot, else the first. */
 export function defaultAddTarget(block: ShiftBlock<BlockShift>): string {
   return block.rows.find((r) => r.kind === 'open')?.shiftId ?? block.shifts[0].id;
 }
 
-export type CardDensity = 'full' | 'compact' | 'names' | 'line';
-
-const ROW_PX = 24;
-/** Hours and borders. */
-const HEAD_PX = 22;
-const ADD_PX = 24;
-
-/** Height a whole card takes: hours, one row per person, and "Add person". */
-export const fullCardPx = (rows: number) => HEAD_PX + ROW_PX * rows + ADD_PX;
-
-/** How much of a card fits in a height: everything, all but "Add person", just the rows, or the rows side by side. */
-export function cardDensity(heightPx: number, rows: number): CardDensity {
-  if (heightPx >= fullCardPx(rows)) return 'full';
-  if (heightPx >= HEAD_PX + ROW_PX * rows) return 'compact';
-  return heightPx >= ROW_PX * rows ? 'names' : 'line';
-}
-
-/** For a `line` card: the fewest columns that fit every row in the height, so names stay readable. */
-export function lineColumns(heightPx: number, rows: number): number {
-  return Math.ceil(rows / Math.max(1, Math.floor(heightPx / ROW_PX)));
-}
-
 /**
- * Short names for a card's rows, in order: first names, or full names for people who share a first
- * name with someone else. Pass everyone on screen to compare across cards. In a narrow card a
- * shared name shrinks to "Maria L." or "Test 1", unless that would be shared too.
+ * Short names for a block's rows, in order: first names, or full names for people who share a
+ * first name with someone else. Pass everyone on screen to compare across blocks.
  */
-export function rowNames(rows: BlockRow[], everyone: BlockRow[] = rows, narrow = false): string[] {
+export function rowNames(rows: BlockRow[], everyone: BlockRow[] = rows): string[] {
   const first = (name: string) => name.split(' ')[0];
-  const brief = (name: string) => {
-    const last = name.split(' ').pop()!;
-    return `${first(name)} ${last.length > 2 ? `${last[0]}.` : last}`;
-  };
   const names = [...new Set(everyone.flatMap((r) => (r.kind === 'person' ? [r.name] : [])))];
-  const shared = (short: (name: string) => string, name: string) => names.filter((n) => short(n) === short(name)).length > 1;
   return rows.map((r) => {
     if (r.kind === 'open') return 'OPEN';
-    if (!shared(first, r.name)) return first(r.name);
-    return narrow && !shared(brief, r.name) ? brief(r.name) : r.name;
+    return names.filter((n) => first(n) === first(r.name)).length > 1 ? r.name : first(r.name);
   });
 }
 
