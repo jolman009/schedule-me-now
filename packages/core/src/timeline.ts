@@ -124,6 +124,14 @@ export function coverageDays(coverage: Pick<CoverageResult, 'segments' | 'gaps' 
   });
 }
 
+/**
+ * A day with nothing left to fill: people are on site, there are no gaps, and no shift touching the
+ * day still needs someone. Closed hours don't count against it, but a day nobody works isn't filled.
+ */
+export function dayFilled(parts: CoveragePart[], open: TimelineBar[]): boolean {
+  return open.length === 0 && parts.some((p) => p.kind === 'on') && !parts.some((p) => p.kind === 'gap');
+}
+
 export interface BarPlace {
   /** Line within the row (0 = first). */
   lane: number;

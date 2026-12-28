@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { EARLY_START_LABEL, coverageDays, formatMoney, placeBars, weekTimeline, type CoveragePart, type TimelineBar, type TimelineRow } from '@shift/core';
+import { EARLY_START_LABEL, coverageDays, dayFilled, formatMoney, placeBars, weekTimeline, type CoveragePart, type TimelineBar, type TimelineRow } from '@shift/core';
 import type { Coverage, Shift, Worker } from '../types';
 import { compactRange, dstDayLabel, fmtRange, getTz, getWeekStart, hours, localDay, todayLocal } from '../time';
 
@@ -187,6 +187,7 @@ const PersonName = ({ worker }: { worker: TimelineRow['worker'] }) => (
 /**
  * The week, a row per person. Each day is a 24-hour line, so shifts sit at their real hours and
  * nobody's covers anyone else's. The top row counts who is on site and shows gaps in red.
+ * A day with no gaps and no open spots turns green.
  * Computers and tablets see the whole week; phones see the same thing one day at a time.
  */
 export function WeekView({ weekStart, shifts, workers, coverage, overtimeWeeklyHours, onOpenShift, onGiveShift, onAddShift, onDropWorker }: Props) {
@@ -195,6 +196,9 @@ export function WeekView({ weekStart, shifts, workers, coverage, overtimeWeeklyH
     [weekStart, shifts, workers, overtimeWeeklyHours],
   );
   const cover = useMemo(() => (coverage ? coverageDays(coverage, weekStart, getTz()) : null), [coverage, weekStart]);
+  /** Days with no gaps and no open spots: their column turns green. */
+  const filled = week.dates.map((_, i) => !!cover && dayFilled(cover[i], week.open[i]));
+  const filledClass = (i: number) => (filled[i] ? 'filled' : undefined);
   const [dayRef, dayWidth] = useWidth<HTMLTableCellElement>();
   const [phoneRef, phoneWidth] = useWidth<HTMLDivElement>();
   const today = todayLocal();
@@ -220,8 +224,9 @@ export function WeekView({ weekStart, shifts, workers, coverage, overtimeWeeklyH
             <tr>
               <th scope="col">Worker</th>
               {week.dates.map((d, i) => (
-                <th key={d} ref={i === 0 ? dayRef : undefined} scope="col" className={d === today ? 'today' : undefined}>
+                <th key={d} ref={i === 0 ? dayRef : undefined} scope="col" className={[d === today && 'today', filled[i] && 'filled'].filter(Boolean).join(' ') || undefined}>
                   {localDay(d).toFormat('ccc LLL d')}
+                  {filled[i] && <span className="tl-filled" title="No gaps and no open spots">✓ Filled</span>}
                   {dstDayLabel(d) && <span className="dst">{dstDayLabel(d)}</span>}
                 </th>
               ))}
@@ -234,7 +239,7 @@ export function WeekView({ weekStart, shifts, workers, coverage, overtimeWeeklyH
                 <span className="tl-facts">24-hour coverage</span>
               </th>
               {week.dates.map((d, i) => (
-                <td key={d}>{cover && <CoverageLine parts={cover[i]} width={dayWidth} />}</td>
+                <td key={d} className={filledClass(i)}>{cover && <CoverageLine parts={cover[i]} width={dayWidth} />}</td>
               ))}
             </tr>
             {spots > 0 && (
@@ -244,7 +249,7 @@ export function WeekView({ weekStart, shifts, workers, coverage, overtimeWeeklyH
                   <span className="tl-facts">{spots} to fill</span>
                 </th>
                 {week.dates.map((d, i) => (
-                  <td key={d}>
+                  <td key={d} className={filledClass(i)}>
                     <DayLine bars={week.open[i]} width={dayWidth} onOpenShift={onOpenShift} onDropWorker={onDropWorker} />
                   </td>
                 ))}
@@ -264,7 +269,7 @@ export function WeekView({ weekStart, shifts, workers, coverage, overtimeWeeklyH
                   <PersonFacts row={r} pay={pay.get(r.worker.id)!} />
                 </th>
                 {week.dates.map((d, i) => (
-                  <td key={d}>
+                  <td key={d} className={filledClass(i)}>
                     <DayLine bars={r.bars[i]} width={dayWidth} worker={r.worker} timeOff={r.days[i].timeOff} onOpenShift={onOpenShift} onDropWorker={onDropWorker} empty={giveTo(r, d)} />
                   </td>
                 ))}
@@ -278,9 +283,10 @@ export function WeekView({ weekStart, shifts, workers, coverage, overtimeWeeklyH
         {week.dates.map((d, i) => {
           const on = week.rows.filter((r) => r.bars[i].length).sort((a, b) => a.bars[i][0].startMinute - b.bars[i][0].startMinute);
           return (
-            <section key={d} className="tl-day" aria-label={localDay(d).toFormat('cccc LLL d')}>
+            <section key={d} className={`tl-day ${filled[i] ? 'filled' : ''}`} aria-label={localDay(d).toFormat('cccc LLL d')}>
               <h3>
                 {localDay(d).toFormat('cccc LLL d')} {d === today && <span className="badge ok">Today</span>}{' '}
+                {filled[i] && <span className="badge ok">✓ Filled</span>}{' '}
                 {dstDayLabel(d) && <span className="badge warn">{dstDayLabel(d)}</span>}
               </h3>
               <div className="tl-person">
