@@ -281,6 +281,9 @@ th { background: var(--surface-2); }
 .tl-week table { width: 100%; min-width: 1130px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .tl-week th, .tl-week td { padding: 0; border: 0; border-top: 1px solid var(--border); border-left: 1px solid var(--border); vertical-align: top; }
 .tl-week thead th { border-top: 0; padding: 8px 4px; background: var(--surface-2); text-align: center; vertical-align: middle; }
+/* Nothing left to fill that day: no gaps, no open spots. (Today's heading stays blue.) */
+.tl-week thead th.filled { background: var(--ok-bg); color: var(--ok); }
+.tl-filled { display: block; font-size: 0.75rem; }
 .tl-week thead th.today { background: var(--primary); color: var(--primary-text); }
 .tl-week .dst { display: block; font-size: 0.7rem; color: var(--warn); }
 .tl-week thead th.today .dst { color: inherit; }
@@ -290,6 +293,8 @@ th { background: var(--surface-2); }
 .tl-week th[draggable='true'] { cursor: grab; user-select: none; }
 .tl-week th[draggable='true']:active { cursor: grabbing; }
 .tl-week .tl-coverage th, .tl-week .tl-coverage td { background: var(--surface); }
+.tl-week td.filled, .tl-week .tl-coverage td.filled, .tl-day.filled { background: var(--ok-bg); }
+.filled .tl-hours { background: var(--ok-bg); }
 .tl-week .tl-open th { color: var(--danger); }
 .tl-week .dot, .tl-days .dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--border); }
 .tl-about { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 5px; }
@@ -340,6 +345,7 @@ th { background: var(--surface-2); }
 /* Phones: one day at a time. */
 .tl-days { display: none; }
 .tl-day { margin-bottom: 20px; }
+.tl-day.filled { padding: 8px; border-radius: var(--radius); }
 .tl-day h3 { margin: 0 0 4px; }
 .tl-person { display: grid; grid-template-columns: 108px minmax(0, 1fr); border-top: 1px solid var(--border); }
 .tl-name { align-self: center; padding-right: 6px; font-size: 0.88rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }

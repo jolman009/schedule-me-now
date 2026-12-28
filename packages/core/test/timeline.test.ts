@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeCoverage, coverageDays, placeBars, weekTimeline, type PeopleShift, type PeopleWorker } from '../src';
+import { computeCoverage, coverageDays, dayFilled, placeBars, weekTimeline, type PeopleShift, type PeopleWorker } from '../src';
 
 const tz = 'UTC';
 const opts = { tz, weekStartsOn: 1, overtimeWeeklyHours: 40 };
@@ -71,6 +71,41 @@ describe('coverageDays: how many are on site through each day', () => {
   it('shows closed hours as closed, not a gap', () => {
     const days = coverageDays(cov([['a', 0, 9, 12]], [{ start: Date.parse(at(0, 9)), end: Date.parse(at(0, 17)) }]), WEEK, tz);
     expect(show(days, 0)).toEqual(['0-9 closed', '9-12 1', '12-17 gap', '17-24 closed']);
+  });
+});
+
+describe('dayFilled: a day with no gaps and no open spots', () => {
+  /** Which days of the week are filled, with coverage worked out from the same shifts. */
+  const filled = (shifts: PeopleShift[], required?: { start: number; end: number }[]) => {
+    const on = shifts.flatMap((s) => s.assignments.filter((a) => a.status === 'ASSIGNED').map((a) => ({ id: a.id, start: new Date(s.startUtc), end: new Date(s.endUtc) })));
+    const cover = coverageDays(computeCoverage(on, new Date(at(0, 0)), new Date(at(7, 8)), required ? { required } : {}), WEEK, tz);
+    const { open } = weekTimeline(WEEK, shifts, [worker('Ana'), worker('Ben')], opts);
+    return cover.map((parts, i) => dayFilled(parts, open[i])).flatMap((yes, i) => (yes ? [i] : []));
+  };
+  const hours = (day: number, from: number, to: number) => ({ start: Date.parse(at(day, from)), end: Date.parse(at(day, to)) });
+
+  it('needs every minute covered, counting an overnight shift from the day before', () => {
+    expect(filled([shift('a', 0, 0, 20, ['Ana']), shift('n', 0, 20, 32, ['Ben']), shift('b', 1, 8, 24, ['Ana'])])).toEqual([0, 1]);
+    expect(filled([shift('a', 0, 0, 20, ['Ana']), shift('b', 0, 21, 24, ['Ben'])])).toEqual([]);
+  });
+
+  it('is not filled while a shift still needs someone, even with no gap', () => {
+    expect(filled([shift('a', 0, 0, 24, ['Ana'], { headcount: 2 })])).toEqual([]);
+    expect(filled([shift('a', 0, 0, 24, ['Ana', 'Ben'], { headcount: 2 })])).toEqual([0]);
+  });
+
+  it('is not filled on either day of an open overnight shift', () => {
+    expect(filled([shift('a', 0, 0, 24, ['Ana']), shift('b', 1, 0, 24, ['Ana']), shift('n', 0, 20, 32, [])])).toEqual([]);
+  });
+
+  it('is not filled when someone called out and left a gap', () => {
+    const out = shift('b', 0, 12, 24, ['Ben']);
+    out.assignments[0].status = 'CALLED_OUT';
+    expect(filled([shift('a', 0, 0, 12, ['Ana']), out])).toEqual([]);
+  });
+
+  it('ignores closed hours, but a day with nobody working is not filled', () => {
+    expect(filled([shift('a', 0, 9, 17, ['Ana'])], [hours(0, 9, 17)])).toEqual([0]);
   });
 });
 
