@@ -5,7 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { addDays } from '@shift/core';
+import { addDays, datesBetween } from '@shift/core';
 import { createApp } from '../src/app';
 import { prisma } from '../src/infra';
 import { fakeAdmin, tokenFor } from './auth-helpers';
@@ -36,7 +36,8 @@ beforeAll(async () => {
 /** A date this year that is `n` days from today, kept inside the year so balances stay in one year. */
 const soon = (n: number) => {
   const d = addDays(today(), n, TZ);
-  return d.slice(0, 4) === today().slice(0, 4) ? d : today();
+  const lastDay = `${year()}-12-31`;
+  return d <= lastDay ? d : lastDay;
 };
 
 describe('time-off rules', () => {
@@ -76,13 +77,14 @@ describe('time-off rules', () => {
 
   it('warns the worker before and after asking, but still sends the request', async () => {
     const body = { type: 'VACATION', startDate: soon(1), endDate: soon(4), notes: '' };
+    const days = datesBetween(body.startDate, body.endDate).length; // 4, or fewer in the last days of December
     const before = await prisma.timeOff.count({ where: { workerId } });
     const check = await request(app).post('/api/me/time-off/check').set(as(worker)).send(body);
     expect(check.status).toBe(200);
     const codes = check.body.warnings.map((w: { code: string }) => w.code);
     expect(codes).toContain('SHORT_NOTICE');
     expect(codes).toContain('BLACKOUT');
-    if (body.endDate !== body.startDate) expect(codes).toContain('OVER_ALLOWANCE');
+    expect(codes.includes('OVER_ALLOWANCE')).toBe(days > 3);
     expect(await prisma.timeOff.count({ where: { workerId } })).toBe(before);
 
     const sent = await request(app).post('/api/me/time-off').set(as(worker)).send(body);
@@ -93,7 +95,6 @@ describe('time-off rules', () => {
 
     const mine = await request(app).get('/api/me/time-off').set(as(worker));
     const vac = mine.body.balances.find((b: { type: string }) => b.type === 'VACATION');
-    const days = mine.body.requests[0].startDate === mine.body.requests[0].endDate ? 1 : 4;
     expect(vac).toEqual({ type: 'VACATION', allowance: 3, used: 0, pending: days, left: 3 - days });
     expect(mine.body.requests[0].warnings.length).toBeGreaterThan(0);
     expect(mine.body.rules.allowances.VACATION).toBe(3);
